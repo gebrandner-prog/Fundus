@@ -17,8 +17,11 @@
 //  SUPABASE_URL und SUPABASE_SERVICE_ROLE_KEY setzt Supabase selbst.
 // ============================================================
 
-import Anthropic from "npm:@anthropic-ai/sdk@1.13.0";
-import { createClient } from "npm:@supabase/supabase-js@2.119.1";
+// Die Bibliotheken werden erst beim ersten Aufruf geladen. Klappt das nicht,
+// meldet die Funktion den Grund als Antwort, statt schon beim Start abzustürzen.
+import type Anthropic from "npm:@anthropic-ai/sdk@1.13.0";
+const SDK_ANTHROPIC = "npm:@anthropic-ai/sdk@1.13.0";
+const SDK_SUPABASE = "jsr:@supabase/supabase-js@2";
 
 const MODEL = "claude-opus-5-5";
 const MAX_IMAGES = 10;
@@ -46,13 +49,32 @@ function secretKey(): string {
   throw new Error("Kein geheimer Supabase-Schlüssel in der Funktion verfügbar (SUPABASE_SERVICE_ROLE_KEY / SUPABASE_SECRET_KEYS).");
 }
 
-let _db: ReturnType<typeof createClient> | null = null;
+// deno-lint-ignore no-explicit-any
+let _db: any = null;
 let _claude: Anthropic | null = null;
-const dbClient = () => (_db ??= createClient(Deno.env.get("SUPABASE_URL")!, secretKey(), { auth: { persistSession: false } }));
-const claudeClient = () => {
+async function dbClient() {
+  if (_db) return _db;
+  let mod;
+  try {
+    mod = await import(SDK_SUPABASE);
+  } catch (e) {
+    throw new Error(`Bibliothek ${SDK_SUPABASE} lässt sich nicht laden: ${(e as Error).message}`);
+  }
+  _db = mod.createClient(Deno.env.get("SUPABASE_URL")!, secretKey(), { auth: { persistSession: false } });
+  return _db;
+}
+async function claudeClient(): Promise<Anthropic> {
+  if (_claude) return _claude;
   if (!Deno.env.get("ANTHROPIC_API_KEY")) throw new Error("Secret ANTHROPIC_API_KEY fehlt (Edge Functions → Secrets).");
-  return (_claude ??= new Anthropic());
-};
+  let mod;
+  try {
+    mod = await import(SDK_ANTHROPIC);
+  } catch (e) {
+    throw new Error(`Bibliothek ${SDK_ANTHROPIC} lässt sich nicht laden: ${(e as Error).message}`);
+  }
+  _claude = new mod.default();
+  return _claude!;
+}
 
 function answer(status: number, body: Record<string, unknown>) {
   return new Response(JSON.stringify(body), {
@@ -63,7 +85,7 @@ function answer(status: number, body: Record<string, unknown>) {
 
 // ---------- Wer schickt das? ----------
 async function whoIsSending(req: Request): Promise<string | null> {
-  const db = dbClient();
+  const db = await dbClient();
   const token = req.headers.get("x-fundus-token") ?? new URL(req.url).searchParams.get("token");
   if (token) {
     const { data } = await db.from("fundus_members").select("user_id").eq("import_token", token.trim()).maybeSingle();
@@ -158,7 +180,7 @@ Gesundheit nach Dr. Michael Greger (nutritionfacts.org, „How Not to Die“):
 
 // ---------- Hintergrundarbeit: Claude fragen, Rezepte speichern ----------
 async function processImport(importId: string, userId: string, paths: string[], images: { b64: string; type: string }[], note: string) {
-  const db = dbClient();
+  const db = await dbClient();
   try {
     const { data: existing } = await db.from("recipes").select("id,title").neq("status", "verworfen")
       .order("created_at", { ascending: false }).limit(400);
@@ -174,7 +196,7 @@ async function processImport(importId: string, userId: string, paths: string[], 
       text: `${note ? `Notiz der Person: ${note}\n\n` : ""}Vorhandene Rezepte (id | Titel):\n${known}\n\nMach aus den Bildern Rezepte für den Fundus.`,
     });
 
-    const response = await claudeClient().beta.messages.create({
+    const response = await (await claudeClient()).beta.messages.create({
       model: MODEL,
       max_tokens: 16000,
       betas: ["server-side-fallback-2026-07-01"],
@@ -248,7 +270,7 @@ Deno.serve(async (req) => {
 });
 
 async function handle(req: Request): Promise<Response> {
-  const db = dbClient();
+  const db = await dbClient();
 
   const userId = await whoIsSending(req);
   if (!userId) return answer(401, { ok: false, meldung: "Unbekannter Import-Schlüssel oder nicht angemeldet." });
