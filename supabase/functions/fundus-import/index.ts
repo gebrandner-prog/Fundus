@@ -17,11 +17,10 @@
 //  SUPABASE_URL und SUPABASE_SERVICE_ROLE_KEY setzt Supabase selbst.
 // ============================================================
 
-// Die Bibliotheken werden erst beim ersten Aufruf geladen. Klappt das nicht,
-// meldet die Funktion den Grund als Antwort, statt schon beim Start abzustürzen.
-import type Anthropic from "npm:@anthropic-ai/sdk@1.13.0";
-const SDK_ANTHROPIC = "npm:@anthropic-ai/sdk@1.13.0";
-const SDK_SUPABASE = "jsr:@supabase/supabase-js@2";
+// Bibliotheken fest oben importieren: Nur so packt Supabase sie beim
+// Veröffentlichen mit ein (auch im Editor des Dashboards).
+import Anthropic from "npm:@anthropic-ai/sdk@1.13.0";
+import { createClient } from "npm:@supabase/supabase-js@2.120.0";
 
 const MODEL = "claude-opus-5-5";
 const MAX_IMAGES = 10;
@@ -54,26 +53,14 @@ let _db: any = null;
 let _claude: Anthropic | null = null;
 async function dbClient() {
   if (_db) return _db;
-  let mod;
-  try {
-    mod = await import(SDK_SUPABASE);
-  } catch (e) {
-    throw new Error(`Bibliothek ${SDK_SUPABASE} lässt sich nicht laden: ${(e as Error).message}`);
-  }
-  _db = mod.createClient(Deno.env.get("SUPABASE_URL")!, secretKey(), { auth: { persistSession: false } });
+  _db = createClient(Deno.env.get("SUPABASE_URL")!, secretKey(), { auth: { persistSession: false } });
   return _db;
 }
 async function claudeClient(): Promise<Anthropic> {
   if (_claude) return _claude;
   if (!Deno.env.get("ANTHROPIC_API_KEY")) throw new Error("Secret ANTHROPIC_API_KEY fehlt (Edge Functions → Secrets).");
-  let mod;
-  try {
-    mod = await import(SDK_ANTHROPIC);
-  } catch (e) {
-    throw new Error(`Bibliothek ${SDK_ANTHROPIC} lässt sich nicht laden: ${(e as Error).message}`);
-  }
-  _claude = new mod.default();
-  return _claude!;
+  _claude = new Anthropic();
+  return _claude;
 }
 
 function answer(status: number, body: Record<string, unknown>) {
