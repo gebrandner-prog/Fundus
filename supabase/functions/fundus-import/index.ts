@@ -75,7 +75,8 @@ async function whoIsSending(req: Request): Promise<string | null> {
   const db = await dbClient();
   const token = req.headers.get("x-fundus-token") ?? new URL(req.url).searchParams.get("token");
   if (token) {
-    const { data } = await db.from("fundus_members").select("user_id").eq("import_token", token.trim()).maybeSingle();
+    const { data, error } = await db.from("fundus_members").select("user_id").eq("import_token", token.trim()).maybeSingle();
+    if (error) throw new Error("Datenbank: " + error.message);
     return data?.user_id ?? null;
   }
   const auth = req.headers.get("authorization") ?? "";
@@ -84,7 +85,8 @@ async function whoIsSending(req: Request): Promise<string | null> {
   const { data } = await db.auth.getUser(jwt);
   const uid = data?.user?.id;
   if (!uid) return null;
-  const { data: m } = await db.from("fundus_members").select("user_id").eq("user_id", uid).maybeSingle();
+  const { data: m, error } = await db.from("fundus_members").select("user_id").eq("user_id", uid).maybeSingle();
+  if (error) throw new Error("Datenbank: " + error.message);
   return m?.user_id ?? null;
 }
 
