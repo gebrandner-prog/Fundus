@@ -25,6 +25,8 @@ select id, 'VORNAME' from auth.users where email = 'EMAIL-DEINER-FRAU'
 on conflict (user_id) do nothing;
 ```
 
+5. **Wochenplan und Einkaufsliste:** Inhalt von `supabase/wochenplan.sql` im SQL Editor einfügen → **Run**.
+
 ## 2. Claude-Schlüssel hinterlegen (einmalig)
 
 1. https://console.anthropic.com → **API Keys** → **Create Key** (Name: Fundus).
