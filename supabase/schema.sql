@@ -112,6 +112,10 @@ grant select on public.fundus_members to authenticated;
 grant select, insert, update, delete on public.recipes to authenticated;
 grant select, insert, update, delete on public.recipe_ratings to authenticated;
 grant select on public.fundus_imports to authenticated;
+-- Die Import-Funktion arbeitet mit dem geheimen Schlüssel (Rolle service_role).
+-- Neuere Supabase-Projekte vergeben dieser Rolle keine Rechte mehr automatisch.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.fundus_members, public.recipes, public.recipe_ratings, public.fundus_imports to service_role;
 revoke all on public.fundus_members, public.recipes, public.recipe_ratings, public.fundus_imports from anon;
 
 drop policy if exists "Familie sieht Mitglieder"   on public.fundus_members;
