@@ -6,7 +6,7 @@
 // ============================================================
 "use strict";
 
-const APP_VERSION = 10;
+const APP_VERSION = 11;
 const CFG = window.FUNDUS_CONFIG || {};
 const DEMO = /[?&]demo\b/.test(location.search) || !CFG.supabaseUrl || !CFG.supabaseAnonKey;
 const FN_URL = (CFG.supabaseUrl || "https://DEIN-PROJEKT.supabase.co") + "/functions/v1/fundus-import";
@@ -20,12 +20,32 @@ const DOZEN = [
   ["bohnen", "Hülsen­früchte", 3], ["beeren", "Beeren", 1], ["obst", "Obst", 3], ["kreuzbluetler", "Kreuz­blütler", 1], ["blattgruen", "Blatt­grün", 2],
   ["gemuese", "Gemüse", 2], ["leinsamen", "Lein­samen", 1], ["nuesse", "Nüsse", 1], ["gewuerze", "Gewürze", 1], ["vollkorn", "Vollkorn", 3],
 ];
+// Persönliches Tägliches Dutzend (nach Dr. Greger): Schlüssel, Name, Symbol, Portionen pro Tag, Portionsgröße
+const DD = [
+  ["bohnen", "Hülsenfrüchte", "🫘", 3, "½ Tasse (ca. 130 g) gekochte Bohnen, Linsen, Kichererbsen oder Erbsen · ¼ Tasse Hummus · ca. 85 g Tofu oder Tempeh"],
+  ["beeren", "Beeren", "🫐", 1, "½ Tasse (ca. 75 g) frisch oder tiefgekühlt · ¼ Tasse getrocknet"],
+  ["obst", "Anderes Obst", "🍎", 3, "1 mittelgroßes Stück · 1 Tasse geschnitten · ¼ Tasse getrocknet"],
+  ["kreuzbluetler", "Kreuzblütler-Gemüse", "🥦", 1, "½ Tasse gehackt (Brokkoli, Karfiol, Kohl, Kohlsprossen, Rucola, Kresse …) · 1 EL Kren"],
+  ["blattgruen", "Blattgemüse", "🥬", 2, "1 Tasse roh (Spinat, Mangold, Salat …) · ½ Tasse gekocht"],
+  ["gemuese", "Anderes Gemüse", "🥕", 2, "½ Tasse roh oder gekocht (Karotten, Paradeiser, Paprika, Pilze …) · ¼ Tasse getrocknete Pilze"],
+  ["leinsamen", "Leinsamen", "🌾", 1, "1 EL frisch gemahlen, z. B. übers Müsli oder in den Smoothie"],
+  ["nuesse", "Nüsse und Saaten", "🌰", 1, "¼ Tasse (ca. 30 g) Nüsse oder Samen · 2 EL Nuss- oder Samenmus"],
+  ["gewuerze", "Gewürze", "🧂", 1, "¼ TL Kurkuma, dazu reichlich andere Kräuter und Gewürze nach Geschmack"],
+  ["vollkorn", "Vollkorn", "🍞", 3, "½ Tasse gekochtes Getreide oder Vollkornnudeln · 1 Scheibe Vollkornbrot · 1 Tasse Flocken"],
+  ["getraenke", "Getränke", "💧", 5, "1 großes Glas (ca. 350 ml) Wasser, Tee oder Kaffee"],
+  ["bewegung", "Bewegung", "🏃", 1, "90 Minuten mäßige Bewegung (z. B. zügiges Gehen) oder 40 Minuten intensive"],
+];
+const DD_EXTRA = [["b12", "Vitamin B12", "💊", 1, "Bei pflanzlicher Ernährung wichtig. Dosis bitte mit Arzt oder Ärztin abklären."]];
+const DD_TOTAL = DD.reduce((a, x) => a + x[3], 0);
+const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
 const AMPEL = { gruen: "Sehr gesund", gelb: "Mit Maß", rot: "Eher selten" };
 const UNITS = ["g", "kg", "ml", "l", "EL", "TL", "Stück", "Stk", "Prise", "Prisen", "Bund", "Dose", "Dosen", "Zehe", "Zehen", "Handvoll", "Becher", "Pkg", "Packung", "Scheibe", "Scheiben", "cm"];
 
 let sb = null;
 const S = {
   me: null, members: [], recipes: [], ratings: {}, imports: [], plan: [], shop: {},
+  dz: {}, dzDay: 0, dzInfo: "",
   weekTab: "plan", view: "fundus", q: "", cat: "Alle", filters: new Set(), files: [], token: "",
 };
 
@@ -81,7 +101,7 @@ function demoSeed() {
   };
 }
 function demoLoad() { try { return JSON.parse(localStorage.getItem(DEMO_KEY)) || demoSeed(); } catch { return demoSeed(); } }
-function demoSave() { try { localStorage.setItem(DEMO_KEY, JSON.stringify({ recipes: S.recipes, ratings: S.ratings, plan: S.plan, shop: S.shop })); } catch {} }
+function demoSave() { try { localStorage.setItem(DEMO_KEY, JSON.stringify({ recipes: S.recipes, ratings: S.ratings, plan: S.plan, shop: S.shop, dz: S.dz })); } catch {} }
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
 
 // ---------------- Daten-Schicht ----------------
@@ -89,14 +109,15 @@ const api = {
   async load() {
     if (DEMO) {
       const d = demoLoad();
-      S.recipes = d.recipes; S.ratings = d.ratings; S.imports = []; S.plan = d.plan || []; S.shop = d.shop || {};
+      S.recipes = d.recipes; S.ratings = d.ratings; S.imports = []; S.plan = d.plan || []; S.shop = d.shop || {}; S.dz = d.dz || {};
       S.me = { user_id: "me", name: "Du" };
       S.members = [{ user_id: "me", name: "Du" }, { user_id: "frau", name: "Partnerin" }, { user_id: "sohn", name: "Sohn" }];
       S.token = "demo-schluessel";
       return;
     }
     const uid = (await sb.auth.getUser()).data.user?.id;
-    const [m, r, rt, im, wp, si, tk] = await Promise.all([
+    const since = new Date(Date.now() - 864e5 * 62);
+    const [m, r, rt, im, wp, si, tk, dz] = await Promise.all([
       sb.from("fundus_members").select("user_id,name"),
       sb.from("recipes").select("*").neq("status", "verworfen").order("created_at", { ascending: false }),
       sb.from("recipe_ratings").select("recipe_id,user_id,stars"),
@@ -104,6 +125,7 @@ const api = {
       sb.from("week_plan").select("*").order("created_at"),
       sb.from("shopping_items").select("*"),
       sb.rpc("fundus_my_token"),
+      sb.from("daily_dozen_log").select("day,counts").eq("user_id", uid).gte("day", dayKey(since)),
     ]);
     if (m.error) throw m.error;
     S.members = m.data || [];
@@ -116,6 +138,14 @@ const api = {
     S.imports = im.data || [];
     S.plan = wp.data || [];
     S.shop = Object.fromEntries((si.data || []).map((x) => [x.key, x]));
+    S.dz = Object.fromEntries((dz.data || []).map((x) => [x.day, x.counts || {}]));
+  },
+  // ---- Tägliches Dutzend (nur die eigenen Häkchen) ----
+  async dzSet(day, counts) {
+    S.dz[day] = counts;
+    if (DEMO) return demoSave();
+    const { error } = await sb.from("daily_dozen_log").upsert({ user_id: S.me.user_id, day, counts, updated_at: new Date().toISOString() });
+    if (error) throw error;
   },
   // ---- Wochenplan ----
   async planAdd(recipe_id, portions) {
@@ -366,7 +396,36 @@ function renderNew() {
   $("#send").textContent = S.files.length > 1 ? `${S.files.length} Bilder an Fundus senden` : "An Fundus senden";
 }
 
+function renderDozen() {
+  const d = new Date(); d.setDate(d.getDate() + S.dzDay);
+  const key = dayKey(d), c = S.dz[key] || {};
+  const sum = DD.reduce((a, [k, , , max]) => a + Math.min(c[k] || 0, max), 0);
+  const label = S.dzDay === 0 ? "Heute" : S.dzDay === -1 ? "Gestern"
+    : d.toLocaleDateString("de-AT", { weekday: "short", day: "numeric", month: "numeric" });
+  const row = ([k, name, ic, max, info]) => {
+    const n = Math.min(c[k] || 0, max);
+    return `<li class="${n >= max ? "full" : ""}">
+      <span class="dd-ic" aria-hidden="true">${ic}</span>
+      <button class="dd-name" data-ddinfo="${k}" aria-expanded="${S.dzInfo === k}">${esc(name)}<span class="i" aria-hidden="true">i</span></button>
+      <span class="dd-box">${Array.from({ length: max }, (_, i) => `<button class="dd-c ${i < n ? "on" : ""}" data-dd="${k}" data-i="${i}" aria-pressed="${i < n}" aria-label="${esc(name)} Portion ${i + 1}"></button>`).join("")}</span>
+      ${S.dzInfo === k ? `<p class="dd-info">${esc(info)}</p>` : ""}
+    </li>`;
+  };
+  $("#dozen").innerHTML = `
+    <div class="dd-head">
+      <button class="nav" data-ddday="-1" aria-label="Tag zurück">‹</button>
+      <div><b>${esc(label)}</b><small>${sum} von ${DD_TOTAL} Portionen</small></div>
+      <button class="nav" data-ddday="1" aria-label="Tag vor" ${S.dzDay >= 0 ? "disabled" : ""}>›</button>
+    </div>
+    <div class="dd-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${DD_TOTAL}" aria-valuenow="${sum}"><span style="width:${(sum / DD_TOTAL) * 100}%"></span></div>
+    <ul class="dd">${DD.map(row).join("")}</ul>
+    <h3 class="wday">Nahrungsergänzung</h3>
+    <ul class="dd">${DD_EXTRA.map(row).join("")}</ul>
+    <p class="hint">Antippen hakt eine Portion ab, nochmal antippen nimmt sie zurück. Auf den Namen tippen zeigt, was eine Portion ist. Deine Häkchen sieht nur du.</p>`;
+}
+
 function renderMore() {
+  renderDozen();
   $("#me-name").textContent = S.me?.name || "–";
   $("#members").textContent = "Familie: " + S.members.map((m) => m.name).join(", ");
   $("#app-version").textContent = "App-Version " + APP_VERSION + (DEMO ? " · Demo-Modus" : "");
@@ -595,6 +654,18 @@ async function poll() {
 document.addEventListener("click", async (e) => {
   const t = e.target.closest("button,[data-open]"); if (!t) return;
   if (t.dataset.v) { if (t.hasAttribute("data-close")) closeRecipe(); return show(t.dataset.v); }
+  // Tägliches Dutzend
+  if (t.dataset.ddday) { S.dzDay = Math.min(0, Math.max(-60, S.dzDay + +t.dataset.ddday)); S.dzInfo = ""; return renderDozen(); }
+  if (t.dataset.ddinfo) { S.dzInfo = S.dzInfo === t.dataset.ddinfo ? "" : t.dataset.ddinfo; return renderDozen(); }
+  if (t.dataset.dd) {
+    const d = new Date(); d.setDate(d.getDate() + S.dzDay);
+    const key = dayKey(d), k = t.dataset.dd, i = +t.dataset.i;
+    const c = { ...(S.dz[key] || {}) };
+    c[k] = (c[k] || 0) > i ? i : i + 1;   // Kästchen füllen bis hierher, oder bis hierher zurücknehmen
+    if (!c[k]) delete c[k];
+    if (navigator.vibrate) navigator.vibrate(8);
+    return safe(() => api.dzSet(key, c), renderDozen);
+  }
   // Woche
   if (t.dataset.wt) { S.weekTab = t.dataset.wt; return renderWeek(); }
   if (t.dataset.wp) { const e = S.plan.find((x) => x.id === t.dataset.e); return safe(() => api.planUpdate(e.id, { portions: Math.max(1, Math.min(24, e.portions + +t.dataset.wp)) }), renderWeek); }
