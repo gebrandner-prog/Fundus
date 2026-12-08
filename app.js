@@ -6,7 +6,7 @@
 // ============================================================
 "use strict";
 
-const APP_VERSION = 1;
+const APP_VERSION = 2;
 const CFG = window.FUNDUS_CONFIG || {};
 const DEMO = /[?&]demo\b/.test(location.search) || !CFG.supabaseUrl || !CFG.supabaseAnonKey;
 const FN_URL = (CFG.supabaseUrl || "https://DEIN-PROJEKT.supabase.co") + "/functions/v1/fundus-import";
@@ -153,7 +153,13 @@ const api = {
     blobs.forEach((b, i) => fd.append("bild" + i, b, `bild${i}.jpg`));
     if (note) fd.append("text", note);
     const { data } = await sb.auth.getSession();
-    const res = await fetch(FN_URL, { method: "POST", body: fd, headers: { Authorization: "Bearer " + data.session.access_token, apikey: CFG.supabaseAnonKey } });
+    let res;
+    try {
+      res = await fetch(FN_URL, { method: "POST", body: fd, headers: { Authorization: "Bearer " + data.session.access_token, apikey: CFG.supabaseAnonKey } });
+    } catch {
+      // Safari meldet hier nur „Load failed“: Funktion fehlt, ist falsch benannt oder das Netz ist weg
+      throw new Error("Die Import-Funktion „fundus-import“ ist nicht erreichbar. Bitte im Supabase-Dashboard unter Edge Functions prüfen, ob sie unter genau diesem Namen veröffentlicht ist.");
+    }
     const body = await res.json().catch(() => ({}));
     if (!res.ok || !body.ok) throw new Error(body.meldung || `Fehler ${res.status}`);
     return body;
