@@ -6,7 +6,7 @@
 // ============================================================
 "use strict";
 
-const APP_VERSION = 9;
+const APP_VERSION = 10;
 const CFG = window.FUNDUS_CONFIG || {};
 const DEMO = /[?&]demo\b/.test(location.search) || !CFG.supabaseUrl || !CFG.supabaseAnonKey;
 const FN_URL = (CFG.supabaseUrl || "https://DEIN-PROJEKT.supabase.co") + "/functions/v1/fundus-import";
@@ -187,10 +187,10 @@ const api = {
   },
   async refreshImports() {
     if (DEMO) return false;
-    const before = S.imports.filter((x) => x.status === "laeuft").length;
+    const before = S.imports.filter(busy).length;
     const { data } = await sb.from("fundus_imports").select("*").gte("created_at", new Date(Date.now() - 864e5 * 2).toISOString()).order("created_at", { ascending: false });
     S.imports = data || [];
-    const now = S.imports.filter((x) => x.status === "laeuft").length;
+    const now = S.imports.filter(busy).length;
     return now !== before;
   },
   async send(blobs, note) {
@@ -266,9 +266,12 @@ function show(view) {
   render();
   window.scrollTo(0, 0);
 }
+// Import in Arbeit: sammelt noch Seiten oder wird gerade gelesen
+const busy = (x) => x.status === "sammelt" || x.status === "laeuft";
+
 function render() {
   const inbox = S.recipes.filter((r) => r.status === "eingang");
-  const running = S.imports.filter((x) => x.status === "laeuft").length;
+  const running = S.imports.filter(busy).length;
   const badge = $("#inbox-badge"); badge.hidden = !(inbox.length + running); badge.textContent = inbox.length + running;
   if (S.view === "fundus") renderFundus();
   if (S.view === "woche") renderWeek();
@@ -308,7 +311,9 @@ function renderFundus() {
 
 function renderInbox(inbox) {
   $("#imports").innerHTML = S.imports.filter((x) => x.status !== "fertig" || (x.recipe_count === 0 && x.message)).slice(0, 5).map((x) =>
-    x.status === "laeuft"
+    x.status === "sammelt"
+      ? `<div class="imp"><span class="spin"></span><span>${x.image_count === 1 ? "1 Seite" : x.image_count + " Seiten"} erhalten, warte kurz auf weitere …</span></div>`
+    : x.status === "laeuft"
       ? `<div class="imp"><span class="spin"></span><span>${x.image_count === 1 ? "1 Bild" : x.image_count + " Bilder"} werden gelesen …</span></div>`
       : `<div class="imp err"><span>⚠︎</span><span>${esc(x.message || "Import fehlgeschlagen.")}</span></div>`).join("");
   $("#inbox").innerHTML = inbox.length ? inbox.map((r) => {
@@ -323,7 +328,7 @@ function renderInbox(inbox) {
         </div>
         <div class="acts"><button class="btn small warn" data-act="drop">Verwerfen</button><button class="btn small" data-act="keep">Übernehmen</button></div>
       </div></div>`;
-  }).join("") : (S.imports.some((x) => x.status === "laeuft") ? "" : `<div class="empty"><h3>Eingang ist leer</h3><p>Neue Rezepte aus Screenshots erscheinen hier zur Kontrolle.</p></div>`);
+  }).join("") : (S.imports.some(busy) ? "" : `<div class="empty"><h3>Eingang ist leer</h3><p>Neue Rezepte aus Screenshots erscheinen hier zur Kontrolle.</p></div>`);
   $$("#inbox .swipe").forEach(bindSwipe);
 }
 
@@ -583,7 +588,7 @@ async function poll() {
   const changed = await api.refreshImports().catch(() => false);
   if (changed) { await api.load().catch(() => {}); if (S.recipes.some((r) => r.status === "eingang")) toast("Neue Rezepte im Eingang"); }
   render();
-  if (S.imports.some((x) => x.status === "laeuft")) poll.t = setTimeout(poll, 5000);
+  if (S.imports.some(busy)) poll.t = setTimeout(poll, 5000);
 }
 
 // ---------------- Ereignisse ----------------

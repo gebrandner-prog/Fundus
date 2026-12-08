@@ -2,8 +2,13 @@
 //  Fundus – Import-Funktion (Supabase Edge Function)
 //
 //  Nimmt 1–10 Bilder (Screenshots) entgegen und lässt Claude
-//  daraus Rezepte machen. Die Bilder selbst werden nicht gespeichert.
+//  daraus Rezepte machen. Die Bilder werden nicht dauerhaft gespeichert.
 //  Die Rezepte landen mit Status „eingang“ in der Datenbank.
+//
+//  Mehrere Seiten: Bilder vom Kurzbefehl (x-fundus-token) werden
+//  gesammelt. Kommt innerhalb von 25 s eine weitere Seite, gehört sie
+//  zum selben Import. Erst nach 25 s Ruhe liest Claude alle Seiten
+//  gemeinsam (Zwischenablage: Tabelle fundus_import_pages, danach gelöscht).
 //
 //  Aufruf:
 //    POST https://<projekt>.supabase.co/functions/v1/fundus-import
@@ -26,6 +31,7 @@ const MODEL = "claude-opus-5-5";
 const MAX_IMAGES = 10;
 const MAX_BYTES = 5 * 1024 * 1024; // Grenze der Claude-API pro Bild
 const MAX_PER_DAY = 40;             // Kostenbremse: Importe pro Person und Tag
+const MAX_COLLECT_MS = 75_000;      // so lange wird höchstens gesammelt (25 s Ruhe beenden früher)
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -72,14 +78,14 @@ function answer(status: number, body: Record<string, unknown>) {
 }
 
 // ---------- Wer schickt das? ----------
-async function whoIsSending(req: Request): Promise<string | null> {
+async function whoIsSending(req: Request): Promise<{ userId: string; viaShortcut: boolean } | null> {
   const db = await dbClient();
   // Schlüssel nur in der Kopfzeile, nie in der Adresse (die landet in Protokollen)
   const token = req.headers.get("x-fundus-token");
   if (token) {
     const { data, error } = await db.from("fundus_members").select("user_id").eq("import_token", token.trim()).maybeSingle();
     if (error) throw new Error("Datenbank: " + error.message);
-    return data?.user_id ?? null;
+    return data?.user_id ? { userId: data.user_id as string, viaShortcut: true } : null;
   }
   const auth = req.headers.get("authorization") ?? "";
   const jwt = auth.replace(/^Bearer\s+/i, "");
@@ -89,7 +95,7 @@ async function whoIsSending(req: Request): Promise<string | null> {
   if (!uid) return null;
   const { data: m, error } = await db.from("fundus_members").select("user_id").eq("user_id", uid).maybeSingle();
   if (error) throw new Error("Datenbank: " + error.message);
-  return m?.user_id ?? null;
+  return m?.user_id ? { userId: m.user_id as string, viaShortcut: false } : null;
 }
 
 // ---------- Antwortformat für Claude ----------
@@ -241,6 +247,36 @@ async function processImport(importId: string, userId: string, images: { b64: st
   }
 }
 
+// ---------- Sammeln: warten, bis keine Seite mehr kommt ----------
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function collectAndProcess(importId: string, userId: string, note: string) {
+  const db = await dbClient();
+  const start = Date.now();
+  try {
+    // Alle 5 s fragen: 25 s Ruhe (oder 75 s vorbei)? Dann übernimmt dieser Aufruf.
+    let claimed = false;
+    while (!claimed) {
+      await sleep(5000);
+      const { data, error } = await db.rpc("fundus_claim", { p_import: importId });
+      if (error) throw new Error("Datenbank: " + error.message);
+      claimed = data === true;
+      if (!claimed && Date.now() - start > MAX_COLLECT_MS + 30_000) throw new Error("Sammeln hat zu lange gedauert.");
+    }
+    const { data: pages, error } = await db.from("fundus_import_pages").select("media_type,b64")
+      .eq("import_id", importId).order("id");
+    if (error) throw new Error("Datenbank: " + error.message);
+    await db.from("fundus_import_pages").delete().eq("import_id", importId);
+    const images = (pages ?? []).map((p: { media_type: string; b64: string }) => ({ b64: p.b64, type: p.media_type }));
+    if (!images.length) throw new Error("Keine Seiten gefunden.");
+    await processImport(importId, userId, images, note);
+  } catch (e) {
+    console.error(e);
+    await db.from("fundus_import_pages").delete().eq("import_id", importId);
+    await db.from("fundus_imports").update({ status: "fehler", message: String((e as Error).message ?? e) }).eq("id", importId);
+  }
+}
+
 function toBase64(bytes: Uint8Array): string {
   let bin = "";
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -262,8 +298,9 @@ Deno.serve(async (req) => {
 async function handle(req: Request): Promise<Response> {
   const db = await dbClient();
 
-  const userId = await whoIsSending(req);
-  if (!userId) return answer(401, { ok: false, meldung: "Unbekannter Import-Schlüssel oder nicht angemeldet." });
+  const who = await whoIsSending(req);
+  if (!who) return answer(401, { ok: false, meldung: "Unbekannter Import-Schlüssel oder nicht angemeldet." });
+  const userId = who.userId;
 
   // Kostenbremse: Selbst ein fremder Schlüssel kann so nur begrenzt Claude-Kosten verursachen.
   const since = new Date(Date.now() - 864e5).toISOString();
@@ -284,22 +321,44 @@ async function handle(req: Request): Promise<Response> {
   if (!files.length) return answer(400, { ok: false, meldung: "Kein Bild erhalten." });
   if (files.length > MAX_IMAGES) return answer(400, { ok: false, meldung: `Höchstens ${MAX_IMAGES} Bilder auf einmal.` });
 
-  const { data: imp, error: impErr } = await db.from("fundus_imports")
-    .insert({ user_id: userId, image_count: files.length }).select("id").single();
-  if (impErr) return answer(500, { ok: false, meldung: impErr.message });
-  const importId = imp.id as string;
-
-  // Die Screenshots werden nur an Claude geschickt und nicht gespeichert.
+  // Bilder prüfen und einlesen (nur an Claude, nicht dauerhaft gespeichert)
   const images: { b64: string; type: string }[] = [];
   for (const f of files) {
     const type = ["image/jpeg", "image/png", "image/webp", "image/gif"].includes(f.type) ? f.type : "image/jpeg";
     if (f.size > MAX_BYTES) {
-      await db.from("fundus_imports").update({ status: "fehler", message: "Bild größer als 5 MB." }).eq("id", importId);
       return answer(400, { ok: false, meldung: "Ein Bild ist größer als 5 MB. Bitte verkleinern (Kurzbefehl: „Bildgröße ändern“)." });
     }
     const bytes = new Uint8Array(await f.arrayBuffer());
     images.push({ b64: toBase64(bytes), type });
   }
+
+  // Kurzbefehl: Seiten sammeln. Weitere Seiten innerhalb von 25 s gehören zum selben Rezept.
+  if (who.viaShortcut) {
+    let importId = "", page = 0, isNew = false;
+    for (const img of images) {
+      const { data, error } = await db.rpc("fundus_add_page", { p_user: userId, p_type: img.type, p_b64: img.b64 });
+      if (error) return answer(500, { ok: false, meldung: "Datenbank: " + error.message });
+      const row = Array.isArray(data) ? data[0] : data;
+      importId = row.out_import; page = row.out_page;
+      if (row.out_new) isNew = true;
+    }
+    // Nur der Aufruf, der den Import begonnen hat, wartet und lässt dann Claude lesen.
+    // @ts-ignore EdgeRuntime gibt es nur in Supabase
+    if (isNew) EdgeRuntime.waitUntil(collectAndProcess(importId, userId, note));
+    return answer(202, {
+      ok: true,
+      meldung: page === 1
+        ? "Seite 1 an Fundus gesendet ✓ Weitere Seiten innerhalb von 25 Sekunden gehören zum selben Rezept."
+        : `Seite ${page} dazugelegt ✓`,
+      import_id: importId,
+    });
+  }
+
+  // App: alle Bilder kommen auf einmal, Claude liest sofort.
+  const { data: imp, error: impErr } = await db.from("fundus_imports")
+    .insert({ user_id: userId, image_count: files.length }).select("id").single();
+  if (impErr) return answer(500, { ok: false, meldung: impErr.message });
+  const importId = imp.id as string;
 
   // Claude arbeitet im Hintergrund weiter; der Kurzbefehl bekommt sofort eine Antwort.
   // @ts-ignore EdgeRuntime gibt es nur in Supabase
