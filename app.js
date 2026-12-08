@@ -6,7 +6,7 @@
 // ============================================================
 "use strict";
 
-const APP_VERSION = 7;
+const APP_VERSION = 8;
 const CFG = window.FUNDUS_CONFIG || {};
 const DEMO = /[?&]demo\b/.test(location.search) || !CFG.supabaseUrl || !CFG.supabaseAnonKey;
 const FN_URL = (CFG.supabaseUrl || "https://DEIN-PROJEKT.supabase.co") + "/functions/v1/fundus-import";
@@ -96,19 +96,20 @@ const api = {
       return;
     }
     const uid = (await sb.auth.getUser()).data.user?.id;
-    const [m, r, rt, im, wp, si] = await Promise.all([
-      sb.from("fundus_members").select("user_id,name,import_token"),
+    const [m, r, rt, im, wp, si, tk] = await Promise.all([
+      sb.from("fundus_members").select("user_id,name"),
       sb.from("recipes").select("*").neq("status", "verworfen").order("created_at", { ascending: false }),
       sb.from("recipe_ratings").select("recipe_id,user_id,stars"),
       sb.from("fundus_imports").select("*").gte("created_at", new Date(Date.now() - 864e5 * 2).toISOString()).order("created_at", { ascending: false }),
       sb.from("week_plan").select("*").order("created_at"),
       sb.from("shopping_items").select("*"),
+      sb.rpc("fundus_my_token"),
     ]);
     if (m.error) throw m.error;
     S.members = m.data || [];
     const meRow = S.members.find((x) => x.user_id === uid);
     if (!meRow) throw new Error("Dieses Konto ist noch nicht als Familienmitglied eingetragen (Tabelle fundus_members).");
-    S.me = meRow; S.token = meRow.import_token || "";
+    S.me = meRow; S.token = tk.data || "";
     S.recipes = r.data || [];
     S.ratings = {};
     for (const x of rt.data || []) (S.ratings[x.recipe_id] ||= {})[x.user_id] = x.stars;
@@ -157,6 +158,12 @@ const api = {
     if (DEMO) return demoSave();
     const { error } = await sb.from("shopping_items").delete().eq("key", key);
     if (error) throw error;
+  },
+  async newToken() {
+    if (DEMO) return "demo-" + newId().slice(0, 8);
+    const { data, error } = await sb.rpc("fundus_new_token");
+    if (error) throw error;
+    return data;
   },
   async update(id, patch) {
     const r = S.recipes.find((x) => x.id === id);
@@ -504,7 +511,7 @@ function renderDetail() {
       ${others.length ? `<p class="who">${esc(others.join(" · "))}</p>` : ""}
       <div class="d-acts"><button class="btn alt fav ${r.favorite ? "on" : ""}" data-fav>${r.favorite ? "♥ Familienliebling" : "♡ Als Familienliebling markieren"}</button></div>
       ${(r.ai_flags || []).length ? `<p class="src">Hinweise vom Import: ${esc(r.ai_flags.join(", "))}</p>` : ""}
-      <p class="src">${r.source_account ? "Quelle: " + esc(r.source_account) : ""}${r.source_url ? ` · <a href="${esc(r.source_url)}" target="_blank" rel="noopener">Beitrag öffnen</a>` : ""}</p>
+      <p class="src">${r.source_account ? "Quelle: " + esc(r.source_account) : ""}${/^https?:\/\//i.test(r.source_url || "") ? ` · <a href="${esc(r.source_url)}" target="_blank" rel="noopener">Beitrag öffnen</a>` : ""}</p>
     </div>`;
 }
 function renderEdit(r, el) {
@@ -601,6 +608,13 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.act) { const id = t.closest(".swipe").dataset.id; return decide(id, t.dataset.act === "keep"); }
   if (t.dataset.open) { if (t.dataset.justSwiped) { delete t.dataset.justSwiped; return; } return openRecipe(t.dataset.open); }
   if (t.dataset.rm !== undefined) { const [f] = S.files.splice(+t.dataset.rm, 1); URL.revokeObjectURL(f.url); return renderNew(); }
+  if (t.hasAttribute("data-newtoken")) {
+    if (t.dataset.sure !== "1") { t.dataset.sure = "1"; t.textContent = "Wirklich erneuern?"; return; }
+    try { S.token = await api.newToken(); renderNew(); toast("Neuer Schlüssel – bitte im Kurzbefehl eintragen"); }
+    catch (e) { toast("Fehler: " + e.message); }
+    t.dataset.sure = ""; t.textContent = "Schlüssel erneuern";
+    return;
+  }
   if (t.dataset.copy) {
     try { await navigator.clipboard.writeText($("#" + t.dataset.copy).textContent); toast("Kopiert"); } catch { toast("Kopieren nicht möglich, bitte markieren"); }
     return;

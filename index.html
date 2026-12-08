@@ -2,6 +2,8 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' blob: data:; connect-src 'self' https://teapmymbbgoeiasygibi.supabase.co wss://teapmymbbgoeiasygibi.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="referrer" content="no-referrer">
   <title>Fundus</title>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1f4d2b">
@@ -95,7 +97,8 @@
         <div class="copyrow"><code id="pub-key"></code><button class="btn small alt" data-copy="pub-key">Kopieren</button></div>
         <p class="lbl">Dein persönlicher Import-Schlüssel (Header „x-fundus-token“)</p>
         <div class="copyrow"><code id="my-token">–</code><button class="btn small alt" data-copy="my-token">Kopieren</button></div>
-        <p class="hint">Behandle den Schlüssel wie ein Passwort. Wer ihn kennt, kann Bilder an euren Fundus schicken.</p>
+        <p class="hint">Behandle den Schlüssel wie ein Passwort. Wer ihn kennt, kann Bilder an euren Fundus schicken. Falls er in falsche Hände geraten ist: erneuern und den neuen im Kurzbefehl eintragen.</p>
+        <button class="btn small warn" data-newtoken>Schlüssel erneuern</button>
       </details>
     </section>
 
@@ -133,7 +136,7 @@
 <div id="toast" class="toast" role="status" hidden></div>
 
 <script src="config.js?v=1"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.1/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=7"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.1/dist/umd/supabase.min.js" integrity="sha384-rONULF7BcIpU+mBrW9/e9DhAVbCUwcewd5ivsb4/z3qqi1anKKkZ+KZpFRHHM3pG" crossorigin="anonymous"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

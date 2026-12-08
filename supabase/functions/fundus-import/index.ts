@@ -25,6 +25,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.120.0";
 const MODEL = "claude-opus-5-5";
 const MAX_IMAGES = 10;
 const MAX_BYTES = 5 * 1024 * 1024; // Grenze der Claude-API pro Bild
+const MAX_PER_DAY = 40;             // Kostenbremse: Importe pro Person und Tag
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -73,7 +74,8 @@ function answer(status: number, body: Record<string, unknown>) {
 // ---------- Wer schickt das? ----------
 async function whoIsSending(req: Request): Promise<string | null> {
   const db = await dbClient();
-  const token = req.headers.get("x-fundus-token") ?? new URL(req.url).searchParams.get("token");
+  // Schlüssel nur in der Kopfzeile, nie in der Adresse (die landet in Protokollen)
+  const token = req.headers.get("x-fundus-token");
   if (token) {
     const { data, error } = await db.from("fundus_members").select("user_id").eq("import_token", token.trim()).maybeSingle();
     if (error) throw new Error("Datenbank: " + error.message);
@@ -262,6 +264,14 @@ async function handle(req: Request): Promise<Response> {
 
   const userId = await whoIsSending(req);
   if (!userId) return answer(401, { ok: false, meldung: "Unbekannter Import-Schlüssel oder nicht angemeldet." });
+
+  // Kostenbremse: Selbst ein fremder Schlüssel kann so nur begrenzt Claude-Kosten verursachen.
+  const since = new Date(Date.now() - 864e5).toISOString();
+  const { count } = await db.from("fundus_imports").select("id", { count: "exact", head: true })
+    .eq("user_id", userId).gte("created_at", since);
+  if ((count ?? 0) >= MAX_PER_DAY) {
+    return answer(429, { ok: false, meldung: `Tageslimit erreicht (${MAX_PER_DAY} Importe in 24 Stunden). Bitte morgen weitermachen.` });
+  }
 
   let form: FormData;
   try {

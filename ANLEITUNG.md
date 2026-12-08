@@ -26,6 +26,8 @@ on conflict (user_id) do nothing;
 ```
 
 5. **Wochenplan und Einkaufsliste:** Inhalt von `supabase/wochenplan.sql` im SQL Editor einfügen → **Run**.
+6. **Sicherheit:** Inhalt von `supabase/sicherheit.sql` im SQL Editor einfügen → **Run**
+   (Import-Schlüssel nur für die eigene Person sichtbar, Schlüssel erneuerbar).
 
 ## 2. Claude-Schlüssel hinterlegen (einmalig)
 
