@@ -6,7 +6,7 @@
 // ============================================================
 "use strict";
 
-const APP_VERSION = 8;
+const APP_VERSION = 9;
 const CFG = window.FUNDUS_CONFIG || {};
 const DEMO = /[?&]demo\b/.test(location.search) || !CFG.supabaseUrl || !CFG.supabaseAnonKey;
 const FN_URL = (CFG.supabaseUrl || "https://DEIN-PROJEKT.supabase.co") + "/functions/v1/fundus-import";
@@ -482,13 +482,13 @@ function renderDetail() {
   const mine = S.ratings[r.id]?.[S.me.user_id] || 0;
   const others = S.members.filter((m) => m.user_id !== S.me.user_id && S.ratings[r.id]?.[m.user_id]).map((m) => `${m.name} ${"★".repeat(S.ratings[r.id][m.user_id])}`);
   el.innerHTML = `
-    <div class="d-top"><button class="btn alt small" data-close>‹ Zurück</button><button class="btn alt small" data-edit>Bearbeiten</button></div>
+    <div class="d-top"><button class="nav" data-close>‹ Zurück</button><button class="nav" data-edit>Bearbeiten</button></div>
     <div class="d-wrap">
       <h2>${esc(r.title)}</h2>
       <p class="d-sum">${esc(r.summary || "")}</p>
       <div class="tags">${esc(r.category) ? `<span class="tag">${esc(r.category)}</span>` : ""}${r.thermomix ? '<span class="tag tm">Thermomix</span>' : ""}${(r.tags || []).map((t) => `<span class="tag">${esc(t)}</span>`).join("")}</div>
       ${r.status === "eingang" ? `<div class="d-acts"><button class="btn warn" data-drop>Verwerfen</button><button class="btn" data-keep>In den Fundus übernehmen</button></div>`
-        : planned(r.id) ? `<div class="d-acts"><button class="btn alt plan-on" data-plan>✓ Im Wochenplan · ${planned(r.id).portions} Portionen</button><button class="btn alt" data-v="woche" data-close>Zur Woche</button></div>`
+        : planned(r.id) ? `<div class="d-acts"><button class="btn alt plan-on" data-plan>✓ Im Plan · ${planned(r.id).portions} Portionen</button><button class="btn alt go" data-v="woche" data-close>Woche ›</button></div>`
         : `<div class="d-acts"><button class="btn" data-plan>＋ Zum Wochenplan · ${D.portions} Portionen</button></div>`}
       <div class="facts">
         <div><b>${minutesText(r.minutes) || "–"}</b><span>Gesamtzeit</span></div>
@@ -516,7 +516,7 @@ function renderDetail() {
 }
 function renderEdit(r, el) {
   el.innerHTML = `
-    <div class="d-top"><button class="btn alt small" data-cancel>Abbrechen</button><button class="btn small" data-save>Sichern</button></div>
+    <div class="d-top"><button class="nav" data-cancel>Abbrechen</button><button class="nav strong" data-save>Fertig</button></div>
     <div class="d-wrap edit">
       <label for="e-title">Titel</label><input id="e-title" value="${esc(r.title)}">
       <label for="e-sum">Kurzbeschreibung</label><input id="e-sum" value="${esc(r.summary || "")}">
