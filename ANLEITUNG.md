@@ -57,7 +57,7 @@ Das Gleiche auf iPad; am MacBook in Safari: Ablage → **Zum Dock hinzufügen**.
 
 ## 5. iPhone-Kurzbefehl „An Fundus senden“
 
-Die beiden Werte (Adresse und dein Import-Schlüssel) findest du in der App unter
+Die drei Werte (Adresse, öffentlicher Projekt-Schlüssel und dein Import-Schlüssel) findest du in der App unter
 **Hinzufügen → iPhone-Kurzbefehl einrichten** mit Kopieren-Knopf.
 
 In der App **Kurzbefehle** → **+** → oben Namen **An Fundus senden** geben. Dann diese Aktionen
@@ -72,7 +72,8 @@ in dieser Reihenfolge hinzufügen:
 4. **Inhalte von URL abrufen**
    - URL: die Adresse aus der App (…/functions/v1/fundus-import)
    - Methode: **POST**
-   - Header: Schlüssel `x-fundus-token`, Wert = dein Import-Schlüssel
+   - Header 1: Schlüssel `apikey`, Wert = öffentlicher Projekt-Schlüssel (beginnt mit `sb_publishable_`)
+   - Header 2: Schlüssel `x-fundus-token`, Wert = dein Import-Schlüssel
    - Anfragetext: **Formular** → Feld hinzufügen → Typ **Datei**, Schlüssel `bild`, Wert *Bild mit geänderter Größe*
 5. **Wörterbuchwert abrufen** → Schlüssel `meldung` aus *Inhalte von URL*.
 6. **Mitteilung anzeigen** → *Wörterbuchwert*.

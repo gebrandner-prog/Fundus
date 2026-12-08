@@ -30,12 +30,29 @@ const CORS = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-const db = createClient(
-  Deno.env.get("SUPABASE_URL")!,
-  Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-  { auth: { persistSession: false } },
-);
-const claude = new Anthropic(); // liest ANTHROPIC_API_KEY
+// Geheimer Datenbank-Schlüssel: ältere Projekte liefern SUPABASE_SERVICE_ROLE_KEY,
+// neuere SUPABASE_SECRET_KEYS (JSON mit mehreren Schlüsseln).
+function secretKey(): string {
+  const legacy = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (legacy) return legacy;
+  const many = Deno.env.get("SUPABASE_SECRET_KEYS");
+  if (many) {
+    try {
+      const obj = JSON.parse(many);
+      const first = obj.default ?? Object.values(obj)[0];
+      if (first) return String(first);
+    } catch { /* kein JSON */ }
+  }
+  throw new Error("Kein geheimer Supabase-Schlüssel in der Funktion verfügbar (SUPABASE_SERVICE_ROLE_KEY / SUPABASE_SECRET_KEYS).");
+}
+
+let _db: ReturnType<typeof createClient> | null = null;
+let _claude: Anthropic | null = null;
+const dbClient = () => (_db ??= createClient(Deno.env.get("SUPABASE_URL")!, secretKey(), { auth: { persistSession: false } }));
+const claudeClient = () => {
+  if (!Deno.env.get("ANTHROPIC_API_KEY")) throw new Error("Secret ANTHROPIC_API_KEY fehlt (Edge Functions → Secrets).");
+  return (_claude ??= new Anthropic());
+};
 
 function answer(status: number, body: Record<string, unknown>) {
   return new Response(JSON.stringify(body), {
@@ -46,6 +63,7 @@ function answer(status: number, body: Record<string, unknown>) {
 
 // ---------- Wer schickt das? ----------
 async function whoIsSending(req: Request): Promise<string | null> {
+  const db = dbClient();
   const token = req.headers.get("x-fundus-token") ?? new URL(req.url).searchParams.get("token");
   if (token) {
     const { data } = await db.from("fundus_members").select("user_id").eq("import_token", token.trim()).maybeSingle();
@@ -140,6 +158,7 @@ Gesundheit nach Dr. Michael Greger (nutritionfacts.org, „How Not to Die“):
 
 // ---------- Hintergrundarbeit: Claude fragen, Rezepte speichern ----------
 async function processImport(importId: string, userId: string, paths: string[], images: { b64: string; type: string }[], note: string) {
+  const db = dbClient();
   try {
     const { data: existing } = await db.from("recipes").select("id,title").neq("status", "verworfen")
       .order("created_at", { ascending: false }).limit(400);
@@ -155,7 +174,7 @@ async function processImport(importId: string, userId: string, paths: string[], 
       text: `${note ? `Notiz der Person: ${note}\n\n` : ""}Vorhandene Rezepte (id | Titel):\n${known}\n\nMach aus den Bildern Rezepte für den Fundus.`,
     });
 
-    const response = await claude.beta.messages.create({
+    const response = await claudeClient().beta.messages.create({
       model: MODEL,
       max_tokens: 16000,
       betas: ["server-side-fallback-2026-07-01"],
@@ -220,6 +239,16 @@ function toBase64(bytes: Uint8Array): string {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return answer(405, { ok: false, meldung: "Nur POST." });
+  try {
+    return await handle(req);
+  } catch (e) {
+    console.error(e);
+    return answer(500, { ok: false, meldung: "Fehler in der Import-Funktion: " + String((e as Error)?.message ?? e) });
+  }
+});
+
+async function handle(req: Request): Promise<Response> {
+  const db = dbClient();
 
   const userId = await whoIsSending(req);
   if (!userId) return answer(401, { ok: false, meldung: "Unbekannter Import-Schlüssel oder nicht angemeldet." });
@@ -269,4 +298,4 @@ Deno.serve(async (req) => {
     meldung: files.length === 1 ? "An Fundus gesendet ✓" : `${files.length} Bilder an Fundus gesendet ✓`,
     import_id: importId,
   });
-});
+}

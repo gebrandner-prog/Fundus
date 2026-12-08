@@ -6,7 +6,7 @@
 // ============================================================
 "use strict";
 
-const APP_VERSION = 2;
+const APP_VERSION = 3;
 const CFG = window.FUNDUS_CONFIG || {};
 const DEMO = /[?&]demo\b/.test(location.search) || !CFG.supabaseUrl || !CFG.supabaseAnonKey;
 const FN_URL = (CFG.supabaseUrl || "https://DEIN-PROJEKT.supabase.co") + "/functions/v1/fundus-import";
@@ -334,6 +334,7 @@ async function decide(id, keep) {
 function renderNew() {
   $("#fn-url").textContent = FN_URL;
   $("#my-token").textContent = S.token || "–";
+  $("#pub-key").textContent = CFG.supabaseAnonKey || "–";
   $("#preview").innerHTML = S.files.map((f, i) => `<div data-i="${i}"><button aria-label="Bild entfernen" data-rm="${i}">✕</button></div>`).join("");
   $$("#preview div").forEach((d) => (d.style.backgroundImage = `url("${S.files[d.dataset.i].url}")`));
   $("#send").disabled = !S.files.length;

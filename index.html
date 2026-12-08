@@ -80,7 +80,9 @@
         <p>Damit schickst du Screenshots direkt aus Instagram oder der Fotos-App an Fundus. Die genaue Anleitung steht in der Datei ANLEITUNG.md. Diese zwei Werte brauchst du dafür:</p>
         <p class="lbl">Adresse</p>
         <div class="copyrow"><code id="fn-url"></code><button class="btn small alt" data-copy="fn-url">Kopieren</button></div>
-        <p class="lbl">Dein persönlicher Import-Schlüssel</p>
+        <p class="lbl">Öffentlicher Projekt-Schlüssel (Header „apikey“)</p>
+        <div class="copyrow"><code id="pub-key"></code><button class="btn small alt" data-copy="pub-key">Kopieren</button></div>
+        <p class="lbl">Dein persönlicher Import-Schlüssel (Header „x-fundus-token“)</p>
         <div class="copyrow"><code id="my-token">–</code><button class="btn small alt" data-copy="my-token">Kopieren</button></div>
         <p class="hint">Behandle den Schlüssel wie ein Passwort. Wer ihn kennt, kann Bilder an euren Fundus schicken.</p>
       </details>
@@ -120,6 +122,6 @@
 
 <script src="config.js?v=1"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.1/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>
