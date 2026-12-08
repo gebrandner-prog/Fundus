@@ -1,8 +1,8 @@
 // ============================================================
 //  Fundus – Import-Funktion (Supabase Edge Function)
 //
-//  Nimmt 1–10 Bilder (Screenshots) entgegen, legt sie im
-//  privaten Speicher ab und lässt Claude daraus Rezepte machen.
+//  Nimmt 1–10 Bilder (Screenshots) entgegen und lässt Claude
+//  daraus Rezepte machen. Die Bilder selbst werden nicht gespeichert.
 //  Die Rezepte landen mit Status „eingang“ in der Datenbank.
 //
 //  Aufruf:
@@ -168,7 +168,7 @@ Gesundheit nach Dr. Michael Greger (nutritionfacts.org, „How Not to Die“):
 - summary: ein appetitlicher Satz über das Gericht.`;
 
 // ---------- Hintergrundarbeit: Claude fragen, Rezepte speichern ----------
-async function processImport(importId: string, userId: string, paths: string[], images: { b64: string; type: string }[], note: string) {
+async function processImport(importId: string, userId: string, images: { b64: string; type: string }[], note: string) {
   const db = await dbClient();
   try {
     const { data: existing } = await db.from("recipes").select("id,title").neq("status", "verworfen")
@@ -220,7 +220,6 @@ async function processImport(importId: string, userId: string, paths: string[], 
       source_account: r.source_account || null,
       source_url: /^https?:\/\//.test(note) ? note : null,
       ai_flags: r.flags,
-      images: (r.image_indices as number[]).filter((i) => i >= 0 && i < paths.length).map((i) => paths[i]),
       duplicate_of: knownIds.has(r.duplicate_of) ? r.duplicate_of : null,
       import_id: importId,
     }));
@@ -280,29 +279,21 @@ async function handle(req: Request): Promise<Response> {
   if (impErr) return answer(500, { ok: false, meldung: impErr.message });
   const importId = imp.id as string;
 
-  const paths: string[] = [];
+  // Die Screenshots werden nur an Claude geschickt und nicht gespeichert.
   const images: { b64: string; type: string }[] = [];
-  for (const [i, f] of files.entries()) {
+  for (const f of files) {
     const type = ["image/jpeg", "image/png", "image/webp", "image/gif"].includes(f.type) ? f.type : "image/jpeg";
     if (f.size > MAX_BYTES) {
       await db.from("fundus_imports").update({ status: "fehler", message: "Bild größer als 5 MB." }).eq("id", importId);
       return answer(400, { ok: false, meldung: "Ein Bild ist größer als 5 MB. Bitte verkleinern (Kurzbefehl: „Bildgröße ändern“)." });
     }
     const bytes = new Uint8Array(await f.arrayBuffer());
-    const ext = type.split("/")[1].replace("jpeg", "jpg");
-    const path = `imports/${importId}/${i}.${ext}`;
-    const { error } = await db.storage.from("fundus").upload(path, bytes, { contentType: type, upsert: true });
-    if (error) {
-      await db.from("fundus_imports").update({ status: "fehler", message: error.message }).eq("id", importId);
-      return answer(500, { ok: false, meldung: "Bild konnte nicht gespeichert werden: " + error.message });
-    }
-    paths.push(path);
     images.push({ b64: toBase64(bytes), type });
   }
 
   // Claude arbeitet im Hintergrund weiter; der Kurzbefehl bekommt sofort eine Antwort.
   // @ts-ignore EdgeRuntime gibt es nur in Supabase
-  EdgeRuntime.waitUntil(processImport(importId, userId, paths, images, note));
+  EdgeRuntime.waitUntil(processImport(importId, userId, images, note));
 
   return answer(202, {
     ok: true,

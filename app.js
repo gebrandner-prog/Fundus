@@ -6,7 +6,7 @@
 // ============================================================
 "use strict";
 
-const APP_VERSION = 4;
+const APP_VERSION = 5;
 const CFG = window.FUNDUS_CONFIG || {};
 const DEMO = /[?&]demo\b/.test(location.search) || !CFG.supabaseUrl || !CFG.supabaseAnonKey;
 const FN_URL = (CFG.supabaseUrl || "https://DEIN-PROJEKT.supabase.co") + "/functions/v1/fundus-import";
@@ -25,7 +25,7 @@ const UNITS = ["g", "kg", "ml", "l", "EL", "TL", "Stück", "Stk", "Prise", "Pris
 
 let sb = null;
 const S = {
-  me: null, members: [], recipes: [], ratings: {}, imports: [], urls: {},
+  me: null, members: [], recipes: [], ratings: {}, imports: [],
   view: "fundus", q: "", cat: "Alle", filters: new Set(), files: [], token: "",
 };
 
@@ -110,14 +110,6 @@ const api = {
     S.ratings = {};
     for (const x of rt.data || []) (S.ratings[x.recipe_id] ||= {})[x.user_id] = x.stars;
     S.imports = im.data || [];
-    await api.signUrls(S.recipes.flatMap((x) => x.images.slice(0, 1)));
-  },
-  async signUrls(paths) {
-    if (DEMO) return;
-    const need = [...new Set(paths)].filter((p) => p && !S.urls[p]);
-    if (!need.length) return;
-    const { data } = await sb.storage.from("fundus").createSignedUrls(need, 60 * 60 * 6);
-    for (const x of data || []) if (x.signedUrl) S.urls[x.path] = x.signedUrl;
   },
   async update(id, patch) {
     const r = S.recipes.find((x) => x.id === id);
@@ -179,30 +171,6 @@ const isFav = (r) => r.favorite || avgStars(r.id) >= 4.5;
 const starText = (a) => (a ? "★ " + a.toFixed(1).replace(".", ",") : "");
 const minutesText = (m) => (!m ? "" : m < 60 ? `${m} Min` : `${Math.floor(m / 60)} Std ${m % 60 ? (m % 60) + " Min" : ""}`.trim());
 const dozenCount = (r) => DOZEN.filter(([k]) => (r.daily_dozen?.[k] || 0) > 0).length;
-
-// Platzhalterbild: Teller mit Farben passend zur Kategorie
-function plate(r) {
-  const pal = { "Frühstück": ["#f4c95d", "#6a4c93", "#e76f51"], "Suppe": ["#e9a23b", "#c1440e", "#6a994e"], "Salat": ["#6a994e", "#a7c957", "#bc4749"],
-    "Bowl": ["#e2782b", "#2f6b34", "#6b2a6e"], "Süßes": ["#c4123f", "#f2b134", "#7b4b2a"], "Brot & Gebäck": ["#d4a373", "#6b8e23", "#3a2f2a"] }[r.category] || ["#2f6b34", "#e2782b", "#c4123f"];
-  let s = [...String(r.id)].reduce((a, c) => a + c.charCodeAt(0), 7), dots = "";
-  const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 18; i++) {
-    const a = rnd() * 6.28, d = 6 + rnd() * 40;
-    dots += `<circle cx="${(100 + Math.cos(a) * d).toFixed(1)}" cy="${(75 + Math.sin(a) * d * 0.8).toFixed(1)}" r="${(5 + rnd() * 9).toFixed(1)}" fill="${pal[i % 3]}" opacity=".92"/>`;
-  }
-  return `<svg viewBox="0 0 200 150" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="200" height="150" fill="#e6d8c2"/><ellipse cx="104" cy="80" rx="70" ry="58" fill="#000" opacity=".12"/><ellipse cx="100" cy="75" rx="70" ry="58" fill="#faf6ef"/><ellipse cx="100" cy="75" rx="56" ry="46" fill="#efe7da"/>${dots}</svg>`;
-}
-// Bild-Platz: Foto (falls vorhanden) wird von applyImgs als Hintergrund gesetzt, sonst Teller-Zeichnung
-function picHtml(r, cls = "pic", idx = 0, extra = "") {
-  const path = r.images?.[idx] || "";
-  return `<div class="${cls}" data-img="${esc(path)}">${S.urls[path] ? "" : plate(r)}${extra}</div>`;
-}
-function applyImgs(root) {
-  $$("[data-img]", root).forEach((el) => {
-    const u = S.urls[el.dataset.img];
-    if (u) el.style.backgroundImage = `url("${u.replace(/"/g, "%22")}")`;
-  });
-}
 
 // Mengen umrechnen: "1/2", "1,5", "1–2", "½"
 function parseAmount(a) {
@@ -275,13 +243,12 @@ function renderFundus() {
   $("#count").textContent = `${list.length} von ${all.length} Rezepten`;
   $("#list").innerHTML = list.length ? list.map((r) => `
     <button class="rc" data-open="${esc(r.id)}">
-      ${picHtml(r, "pic", 0, isFav(r) ? '<span class="heart">♥</span>' : "")}
-      <div class="t"><h3>${esc(r.title)}</h3>
+      <div class="t"><h3>${isFav(r) ? '<span class="heart" aria-label="Familienliebling">♥</span> ' : ""}${esc(r.title)}</h3>
+        ${r.summary ? `<p class="sum">${esc(r.summary)}</p>` : ""}
         <div class="meta"><span><span class="amp ${esc(r.ampel)}"></span>${esc(r.category || "")}</span>${r.minutes ? `<span>${minutesText(r.minutes)}</span>` : ""}${avgStars(r.id) ? `<span class="stars">${starText(avgStars(r.id))}</span>` : ""}</div>
       </div>
     </button>`).join("")
     : `<div class="empty"><h3>${all.length ? "Nichts gefunden" : "Noch keine Rezepte"}</h3><p>${all.length ? "Probiere einen anderen Suchbegriff oder Filter." : "Schick deine ersten Screenshots über „Hinzufügen“ oder den iPhone-Kurzbefehl."}</p></div>`;
-  applyImgs($("#list"));
 }
 
 function renderInbox(inbox) {
@@ -294,7 +261,6 @@ function renderInbox(inbox) {
     return `<div class="swipe" data-id="${esc(r.id)}">
       <div class="under"><span class="l">Verwerfen</span><span class="r">Übernehmen</span></div>
       <div class="ic" data-open="${esc(r.id)}">
-        ${picHtml(r)}
         <div><h3><span class="amp ${esc(r.ampel)}"></span>${esc(r.title)}</h3>
           <div class="meta">${esc(r.category || "")}${r.minutes ? " · " + minutesText(r.minutes) : ""}${r.source_account ? " · " + esc(r.source_account) : ""}</div>
           <p class="sum">${esc(r.summary || "")}</p>
@@ -304,7 +270,6 @@ function renderInbox(inbox) {
       </div></div>`;
   }).join("") : (S.imports.some((x) => x.status === "laeuft") ? "" : `<div class="empty"><h3>Eingang ist leer</h3><p>Neue Rezepte aus Screenshots erscheinen hier zur Kontrolle.</p></div>`);
   $$("#inbox .swipe").forEach(bindSwipe);
-  applyImgs($("#inbox"));
 }
 
 function bindSwipe(wrap) {
@@ -352,7 +317,6 @@ let D = { id: null, portions: 4, edit: false };
 async function openRecipe(id, push = true) {
   const r = S.recipes.find((x) => x.id === id); if (!r) return;
   D = { id, portions: r.servings || 4, edit: false };
-  await api.signUrls(r.images || []);
   renderDetail();
   $("#detail").hidden = false; $("#detail").scrollTop = 0;
   document.body.style.overflow = "hidden";
@@ -370,11 +334,9 @@ function renderDetail() {
   const f = r.servings ? D.portions / r.servings : 1;
   const mine = S.ratings[r.id]?.[S.me.user_id] || 0;
   const others = S.members.filter((m) => m.user_id !== S.me.user_id && S.ratings[r.id]?.[m.user_id]).map((m) => `${m.name} ${"★".repeat(S.ratings[r.id][m.user_id])}`);
-  const imgs = (r.images || []).length ? r.images.map((_, i) => picHtml(r, "pic", i)).join("") : picHtml(r);
   el.innerHTML = `
     <div class="d-top"><button class="btn alt small" data-close>‹ Zurück</button><button class="btn alt small" data-edit>Bearbeiten</button></div>
     <div class="d-wrap">
-      <div class="gallery ${(r.images || []).length > 1 ? "multi" : ""}">${imgs}</div>
       <h2>${esc(r.title)}</h2>
       <p class="d-sum">${esc(r.summary || "")}</p>
       <div class="tags">${esc(r.category) ? `<span class="tag">${esc(r.category)}</span>` : ""}${r.thermomix ? '<span class="tag tm">Thermomix</span>' : ""}${(r.tags || []).map((t) => `<span class="tag">${esc(t)}</span>`).join("")}</div>
@@ -402,7 +364,6 @@ function renderDetail() {
       ${(r.ai_flags || []).length ? `<p class="src">Hinweise vom Import: ${esc(r.ai_flags.join(", "))}</p>` : ""}
       <p class="src">${r.source_account ? "Quelle: " + esc(r.source_account) : ""}${r.source_url ? ` · <a href="${esc(r.source_url)}" target="_blank" rel="noopener">Beitrag öffnen</a>` : ""}</p>
     </div>`;
-  applyImgs(el);
 }
 function renderEdit(r, el) {
   el.innerHTML = `
