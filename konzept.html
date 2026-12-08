@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fundus Rezept-App</title>
+<meta name="claude:search" content="Konzept für eine Familien-Rezept-App am Handy: Rezepte aus Screenshots und sozialen Medien sammeln, grob kategorisieren, Favoriten markieren, Wochenpläne vorschlagen lassen und Einkaufslisten an Cookidoo senden. Mit Gesundheits-Ampel nach dem Daily-Dozen-Prinzip. Drei Handy-Ansichten als Mock-up, Architekturbild und Ausbaustufen.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday, warm, appetitlich, aber klar wie ein Konzeptpapier
+   IDEA ein Rezeptkasten vom Wochenmarkt: Gemüsefarben, Rezeptkarten, Ampel-Etiketten
+   PICTURE drei Handy-Ansichten der fertigen App mit gezeichneter Buddha-Bowl als Foto-Platzhalter
+   COLOUR weiß, Grünkohl-Grün als Hauptfläche, Rote-Bete-Magenta als Akzent, Kurkuma-Gelb unterstützend
+   TYPE Young Serif für Titel + Figtree für Text
+   LAYOUT Titel oben, darunter Handy-Reihe auf grüner Fläche; am Handy wischbare Reihe */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1a13);--ink:light-dark(#16231a,#e9f1ea);--mut:light-dark(#566459,#a6b6a9);--kale:light-dark(#1f4d2b,#173b21);--kale2:light-dark(#2e6b3d,#2b5c37);--beet:light-dark(#b0164f,#ff5c93);--turm:#f2b134;--card:light-dark(#f4f7f2,#16251a);--line:light-dark(#dfe7dc,#25382a);--ok:#2e8b4a;--mid:#e0a21d;--low:#c94a3a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Young Serif",Georgia,serif;font-weight:400;line-height:1.08;letter-spacing:-.01em;text-wrap:balance;margin:0}
+h1{font-size:clamp(34px,5vw,52px)}
+h2{font-size:clamp(26px,3.4vw,36px);margin-bottom:14px}
+h3{font-size:20px;margin-bottom:6px}
+p{margin:0 0 12px;max-width:68ch}
+a{color:var(--beet)}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:28px;align-items:end}
+.lead{font-size:18px;color:var(--mut);margin-top:14px}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.fact{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.fact b{display:block;font-family:"Young Serif",serif;font-weight:400;font-size:24px;line-height:1.1}
+.fact span{font-size:13px;color:var(--mut)}
+.stage{background:var(--kale);color:#eef6ee;padding-top:36px;padding-bottom:40px}
+.phones{display:flex;gap:28px;justify-content:center;overflow-x:auto;scroll-snap-type:x mandatory;padding:6px 4px 14px}
+.pw{flex:none;scroll-snap-align:center;text-align:center}
+.cap{font-size:14px;margin-top:12px;color:#cfe3d2}
+.phone{width:280px;height:580px;border-radius:40px;background:#0b0f0c;padding:10px;box-shadow:0 18px 40px rgba(0,0,0,.35)}
+.scr{width:100%;height:100%;border-radius:31px;background:#fff;color:#16231a;overflow:hidden;position:relative;display:flex;flex-direction:column;font-size:13px;line-height:1.35;text-align:left}
+.sb{display:flex;justify-content:space-between;padding:9px 20px 4px;font-weight:600;font-size:12px}
+.notch{position:absolute;top:8px;left:50%;width:84px;height:22px;margin-left:-42px;background:#0b0f0c;border-radius:12px}
+.ab{padding:6px 16px 8px}
+.ab h4{font:22px/1.1 "Young Serif",serif;margin:0}
+.ab small{color:#6a786d}
+.body{flex:1;overflow:hidden;padding:0 14px}
+.tabs{display:flex;justify-content:space-around;border-top:1px solid #e4ebe2;padding:8px 0 16px;font-size:11px;color:#6a786d}
+.tabs i{display:block;width:20px;height:20px;margin:0 auto 2px;border-radius:6px;background:#dbe6d8}
+.tabs .on{color:#1f4d2b;font-weight:700}.tabs .on i{background:#1f4d2b}
+.day{display:grid;grid-template-columns:38px minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid #eef2ec}
+.day .d{font-weight:700;color:#1f4d2b;font-size:12px}
+.day .t{font-weight:600}
+.day .s{font-size:11px;color:#6a786d}
+.thumb{width:40px;height:40px;border-radius:10px;overflow:hidden;background:#f1e9dc}
+.amp{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:0}
+.g{background:var(--ok)}.y{background:var(--mid)}.r{background:var(--low)}
+.chip{display:inline-block;font-size:11px;padding:2px 8px;border-radius:20px;background:#eef4ec;color:#1f4d2b;margin:0 4px 4px 0;font-weight:600}
+.chip.tm{background:#e8f3f9;color:#0d5f86}
+.chip.fav{background:#fde6ee;color:#b0164f}
+.btn{display:block;text-align:center;background:#1f4d2b;color:#fff;border-radius:12px;padding:10px;font-weight:700;margin-top:8px}
+.btn.alt{background:#fff;color:#1f4d2b;border:1.5px solid #1f4d2b}
+.hero{height:200px;position:relative;background:#e9dfcf}
+.hero svg{width:100%;height:100%;display:block}
+.dd{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin:8px 0}
+.dd div{font-size:9px;text-align:center;color:#6a786d}
+.dd b{display:block;height:20px;border-radius:5px;background:#e4ebe2;margin-bottom:2px}
+.dd b.f{background:var(--ok)}.dd b.h{background:linear-gradient(90deg,var(--ok) 50%,#e4ebe2 50%)}
+.shot{margin:4px 0 10px;border-radius:14px;background:linear-gradient(160deg,#2a2a2a,#111);color:#fff;padding:10px;display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px;align-items:center}
+.shot .thumb{width:64px;height:80px}
+.prog{height:6px;border-radius:4px;background:#e4ebe2;overflow:hidden;margin:6px 0 10px}
+.prog i{display:block;height:100%;width:100%;background:var(--beet)}
+.row{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px dashed #e4ebe2}
+.row span:last-child{color:#6a786d;white-space:nowrap}
+.inc{position:relative;margin:4px 0 10px;padding:0 0 4px}
+.hint{position:absolute;top:50%;font-size:11px;font-weight:700;padding:4px 8px;border-radius:8px}
+.hint.l{left:0;background:#fbe4e1;color:#c94a3a}.hint.r{right:0;background:#e3f2e7;color:#2e8b4a}
+.icard{position:relative;background:#fff;border:1px solid #e4ebe2;border-radius:14px;padding:8px;box-shadow:0 6px 16px rgba(0,0,0,.12);transform:rotate(3deg) translateX(10px)}
+.ways{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin:18px 0 28px}
+.ways .card b.k{display:block;font-family:"Young Serif",serif;font-weight:400;font-size:30px;color:var(--beet);line-height:1}
+.flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;counter-reset:f}
+.flow div{padding:14px 16px;border-top:4px solid var(--kale2);background:var(--card)}
+.flow div+div{border-left:1px solid var(--line)}
+.flow b{display:block;margin-bottom:4px}
+.flow p{font-size:14px;margin:0;color:var(--mut)}
+@media(max-width:860px){.ways{grid-template-columns:minmax(0,1fr)}.flow{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.flow{grid-template-columns:minmax(0,1fr)}.flow div+div{border-left:0}}
+.note{font-size:13px;color:var(--mut)}
+.stage .note{color:#b9d3bd;text-align:center;margin:6px auto 0}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;align-items:start}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.card p{font-size:15px;margin-bottom:0}
+.ic{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;margin-bottom:10px;background:var(--kale);color:#fff}
+.ic svg{width:22px;height:22px}
+.fig{position:relative;min-height:330px;background:var(--card);border:1px solid var(--line);border-radius:16px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig text{font:14px Figtree,sans-serif;fill:var(--ink)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--mut);font-size:13px}
+td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}
+.green{background:var(--kale);color:#eef6ee}
+.green .card{background:var(--kale2);border-color:#3f7b4e;color:#eef6ee}
+.green .note,.green p{color:#d6e8d8}
+.steps{list-style:none;padding:0;margin:0;display:grid;gap:12px}
+.steps li{display:grid;grid-template-columns:110px minmax(0,1fr);gap:16px;padding:16px;border-radius:14px;background:var(--card);border:1px solid var(--line)}
+.steps .ph{font-family:"Young Serif",serif;font-size:20px;color:var(--beet)}
+.steps .ph small{display:block;font:13px Figtree,sans-serif;color:var(--mut)}
+.warn{border-left:4px solid var(--turm);padding:10px 14px;background:color-mix(in srgb,var(--turm) 14%,transparent);border-radius:0 10px 10px 0;font-size:15px}
+.light{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:6px}
+.light div{border-radius:14px;padding:14px;color:#fff}
+.light b{display:block;font-size:17px;margin-bottom:4px}
+.light p{font-size:14px;margin:0;color:#fff}
+footer{font-size:13px;color:var(--mut)}
+@media(max-width:860px){.top,.grid2{grid-template-columns:minmax(0,1fr)}.grid3{grid-template-columns:minmax(0,1fr)}.phones{justify-content:flex-start}}
+@media(max-width:600px){.light{grid-template-columns:minmax(0,1fr)}.steps li{grid-template-columns:minmax(0,1fr);gap:4px}table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{border:0;padding:2px 0}.stack td::before{content:attr(data-l);display:block;font-size:12px;color:var(--mut)}}
+@media(prefers-reduced-motion:no-preference){.prog i{animation:fill 2.4s ease-out infinite alternate}@keyframes fill{from{width:15%}to{width:100%}}}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+ <defs>
+  <radialGradient id="bowlIn" cx="45%" cy="40%" r="60%"><stop offset="0" stop-color="#fbf7f0"/><stop offset="1" stop-color="#e6ddd0"/></radialGradient>
+  <linearGradient id="wood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d9c3a2"/><stop offset="1" stop-color="#b8976c"/></linearGradient>
+  <symbol id="bowl" viewBox="0 0 200 200">
+   <rect width="200" height="200" fill="url(#wood)"/>
+   <g stroke="#a8875e" stroke-width=".8" opacity=".45" fill="none"><path d="M0 30 C60 24 120 40 200 28"/><path d="M0 92 C70 84 130 100 200 90"/><path d="M0 160 C60 154 140 170 200 158"/></g>
+   <ellipse cx="108" cy="112" rx="82" ry="80" fill="#000" opacity=".18"/>
+   <circle cx="100" cy="102" r="80" fill="#f7f2ea"/>
+   <circle cx="100" cy="102" r="72" fill="url(#bowlIn)"/>
+   <g id="kale" fill="#2f6b34"><path d="M52 70c10-14 30-12 34 2s-8 26-22 24-20-14-12-26z"/><path d="M40 98c6-12 24-14 30-2s-4 24-16 24-20-10-14-22z" fill="#3c7e3f"/><path d="M62 52c8-6 20-2 20 8s-12 14-18 10-8-12-2-18z" fill="#28602d"/></g>
+   <g fill="#6b2a6e"><path d="M110 40c14 0 30 8 34 20" stroke="#7d3480" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M106 50c14 2 26 10 30 22" stroke="#5c2260" stroke-width="4" fill="none" stroke-linecap="round"/><path d="M118 36c10 4 22 12 28 24" stroke="#93469a" stroke-width="3" fill="none" stroke-linecap="round"/></g>
+   <g id="sp"></g>
+   <g fill="#e8d6a8" stroke="#c9b27e" stroke-width="1"><circle cx="124" cy="140" r="6"/><circle cx="136" cy="134" r="6"/><circle cx="132" cy="148" r="6"/><circle cx="145" cy="144" r="6"/><circle cx="118" cy="152" r="6"/><circle cx="142" cy="122" r="6"/></g>
+   <g><path d="M70 128c10-6 26-4 32 6l-30 22c-8-8-10-20-2-28z" fill="#5d7f2a"/><path d="M72 130c9-4 22-2 27 6l-25 18c-6-7-8-17-2-24z" fill="#c9d96b"/><path d="M84 142c10-6 24-4 30 4l-26 20c-7-6-10-16-4-24z" fill="#5d7f2a"/><path d="M86 144c9-4 20-2 25 4l-22 17c-6-5-8-14-3-21z" fill="#d3e07a"/></g>
+   <g fill="#3a2f2a"><circle cx="98" cy="84" r="3"/><circle cx="104" cy="90" r="3"/><circle cx="93" cy="92" r="3"/><circle cx="101" cy="98" r="3"/><circle cx="108" cy="82" r="3"/><circle cx="95" cy="100" r="3"/><circle cx="110" cy="96" r="3"/></g>
+   <path d="M48 84C70 70 90 110 120 96S150 70 160 100" fill="none" stroke="#f3e6c8" stroke-width="3.5" stroke-linecap="round" opacity=".95"/>
+   <g id="pom" fill="#c4123f"></g>
+   <g fill="#fff" opacity=".9"><circle cx="64" cy="76" r="1.2"/><circle cx="120" cy="128" r="1.2"/><circle cx="88" cy="118" r="1.2"/><circle cx="140" cy="96" r="1.2"/><circle cx="76" cy="104" r="1.2"/></g>
+   <ellipse cx="68" cy="60" rx="30" ry="10" fill="#fff" opacity=".25" transform="rotate(-30 68 60)"/>
+   <g transform="translate(170 166)"><circle r="20" fill="#f4d23c"/><circle r="16" fill="#fbe98a"/><g stroke="#f4d23c" stroke-width="1.5"><path d="M0-16V16M-16 0H16M-11-11L11 11M11-11L-11 11"/></g></g>
+  </symbol>
+ </defs>
+</svg>
+
+<header class="band">
+ <div class="wrap top">
+  <div>
+   <h1>Fundus: unsere Familien-Rezept-App mit Cookidoo-Anschluss</h1>
+   <p class="lead">Ein Rezept-Screenshot von Instagram wird mit einem Fingertipp zu einem sauber erfassten, gesundheitlich bewerteten Rezept. Daraus entsteht jede Woche ein Speiseplan, und die Einkaufsliste landet direkt in Cookidoo.</p>
+  </div>
+  <div class="facts">
+   <div class="fact"><b>3</b><span>Nutzer: du, deine Frau, dein Sohn</span></div>
+   <div class="fact"><b>1 Tipp</b><span>vom Screenshot zum Rezept</span></div>
+   <div class="fact"><b>~3 €</b><span>laufende Kosten pro Monat</span></div>
+   <div class="fact"><b>4</b><span>Ausbaustufen, nutzbar ab Stufe 1</span></div>
+  </div>
+ </div>
+</header>
+
+<section class="band stage">
+ <div class="phones" id="phones">
+  <div class="pw">
+   <div class="phone"><div class="scr"><span class="notch"></span>
+    <div class="sb"><span>9:41</span><span>5G ▪▪▪</span></div>
+    <div class="ab"><h4>Diese Woche</h4><small>Vorschlag vom Sonntag · 6 von 7 gewählt</small></div>
+    <div class="body" id="week"></div>
+    <div style="padding:0 14px 8px"><span class="btn">Einkaufsliste an Cookidoo</span></div>
+    <div class="tabs"><span class="on"><i></i>Woche</span><span><i></i>Fundus</span><span><i></i>Import</span><span><i></i>Liste</span></div>
+   </div></div>
+   <div class="cap">Wochenplan mit Gesundheits-Ampel</div>
+  </div>
+  <div class="pw">
+   <div class="phone"><div class="scr"><span class="notch"></span>
+    <div class="hero"><svg><use href="#bowl"/></svg></div>
+    <div class="ab" style="padding-top:10px"><h4>Süßkartoffel-Linsen-Bowl</h4><small>Bowl · 35 Min · 4 Portionen · ★ 4,8 (3 Stimmen)</small></div>
+    <div class="body">
+     <span class="chip fav">♥ Familienliebling</span><span class="chip tm">Thermomix</span><span class="chip">vegan</span>
+     <div style="margin-top:6px;font-weight:700"><span class="amp g"></span>Sehr gesund · 7 von 12 Daily-Dozen-Gruppen</div>
+     <div class="dd" id="dd"></div>
+     <div style="font-size:12px;color:#566459">Tipp: 1 EL Leinsamen über die Bowl streuen, dann ist auch diese Gruppe erfüllt.</div>
+     <span class="btn alt">Als Cookidoo-Rezept anlegen</span>
+    </div>
+    <div class="tabs"><span><i></i>Woche</span><span class="on"><i></i>Fundus</span><span><i></i>Import</span><span><i></i>Liste</span></div>
+   </div></div>
+   <div class="cap">Rezeptkarte mit Daily-Dozen-Auswertung</div>
+  </div>
+  <div class="pw">
+   <div class="phone"><div class="scr"><span class="notch"></span>
+    <div class="sb"><span>9:41</span><span>5G ▪▪▪</span></div>
+    <div class="ab"><h4>Import</h4><small>Geteilt aus Instagram</small></div>
+    <div class="body">
+     <div class="shot"><div class="thumb"><svg width="64" height="80" viewBox="20 0 160 200" preserveAspectRatio="xMidYMid slice"><use href="#bowl"/></svg></div><div><b>Screenshot erkannt</b><br><span style="color:#bbb;font-size:11px">Text, Zutaten und Mengen werden gelesen …</span></div></div>
+     <div class="prog"><i></i></div>
+     <div style="font-weight:700;margin-bottom:4px">Erkannt: Linsen-Bowl mit Tahini</div>
+     <div id="ing"></div>
+     <div style="margin-top:8px"><span class="chip">Kategorie: Bowl</span><span class="chip tm">Thermomix-tauglich</span></div>
+     <span class="btn">Im Fundus speichern</span>
+    </div>
+    <div class="tabs"><span><i></i>Woche</span><span><i></i>Fundus</span><span class="on"><i></i>Import</span><span><i></i>Liste</span></div>
+   </div></div>
+   <div class="cap">Screenshot-Import über den Teilen-Knopf</div>
+  </div>
+  <div class="pw">
+   <div class="phone"><div class="scr"><span class="notch"></span>
+    <div class="sb"><span>9:41</span><span>5G ▪▪▪</span></div>
+    <div class="ab"><h4>Eingang</h4><small>3 neue Rezepte · wischen zum Sortieren</small></div>
+    <div class="body">
+     <div class="inc"><div class="hint l">Verwerfen</div><div class="hint r">Übernehmen</div>
+      <div class="icard"><div class="thumb" style="width:100%;height:120px;border-radius:10px"><svg width="100%" height="120" viewBox="0 30 200 120" preserveAspectRatio="xMidYMid slice"><use href="#bowl"/></svg></div>
+       <div style="font-weight:700;margin-top:8px"><span class="amp g"></span>Linsen-Bowl mit Tahini</div>
+       <div style="font-size:11px;color:#6a786d">aus 2 Screenshots · @greenkitchen · Bowl · 35 Min</div>
+       <div style="margin-top:6px"><span class="chip">6 Zutaten</span><span class="chip" style="background:#fff3d6;color:#8a5a00">Mengen ergänzt, bitte prüfen</span></div>
+      </div>
+     </div>
+     <div class="row"><span><span class="amp g"></span>Overnight Oats Beeren</span><span>1 Screenshot</span></div>
+     <div class="row"><span><span class="amp y"></span>Focaccia mit Oliven</span><span>Duplikat?</span></div>
+    </div>
+    <div class="tabs"><span><i></i>Woche</span><span><i></i>Fundus</span><span class="on"><i></i>Eingang</span><span><i></i>Liste</span></div>
+   </div></div>
+   <div class="cap">Eingang: wischen zum Übernehmen</div>
+  </div>
+ </div>
+ <p class="note">Entwurf der Oberfläche mit Beispielrezepten. Das Bild der Bowl ist eine Zeichnung und steht als Platzhalter für echte Rezeptfotos.</p>
+</section>
+
+<section class="band">
+ <div class="wrap">
+  <h2>Sechs Funktionen decken alle deine Wünsche ab</h2>
+  <div class="grid3" id="feat"></div>
+ </div>
+</section>
+
+<section class="band" style="padding-top:0">
+ <div class="wrap">
+  <h2>Screenshots kommen mit einer Geste in den Fundus</h2>
+  <p>Instagram wird nicht ausgelesen. Ihr macht Screenshots, und ein iOS-Kurzbefehl schickt sie an Fundus. Claude sieht nur die Bilder, die ihr bewusst sendet, nie die ganze Fotomediathek.</p>
+  <div class="ways">
+   <div class="card"><b class="k">2× tippen</b><h3>Rückseite des iPhones</h3><p>Während das Rezept in Instagram offen ist, zweimal auf die Rückseite tippen. Der Kurzbefehl macht den Screenshot, sendet ihn und bestätigt kurz mit „An Fundus gesendet“. Einrichten unter Einstellungen → Bedienungshilfen → Tippen → Auf Rückseite tippen.</p></div>
+   <div class="card"><b class="k">Teilen</b><h3>Vorhandene Screenshots</h3><p>In der Fotos-App einen oder mehrere Screenshots auswählen und auf Teilen → „An Fundus“ tippen. Auf iPad und MacBook die Bilder einfach in die App ziehen.</p></div>
+   <div class="card"><b class="k">Album</b><h3>Sammelalbum „Fundus“</h3><p>Screenshots in ein geteiltes iCloud-Album legen. Ein automatischer Kurzbefehl sendet jeden Abend die neuen Bilder. Ideal für alle, die nichts einrichten wollen.</p></div>
+  </div>
+  <h3>Was Claude mit den Bildern macht</h3>
+  <div class="flow">
+   <div><b>Erkennen</b><p>Ist das ein Rezept? Bilder ohne Rezept werden aussortiert.</p></div>
+   <div><b>Zusammenführen</b><p>Zutaten auf Bild 1 und Zubereitung auf Bild 2 werden zu einem Rezept.</p></div>
+   <div><b>Aufbereiten</b><p>Ins Deutsche übersetzen, Cups in Gramm umrechnen, Quelle merken, fehlende Mengen ergänzen und markieren.</p></div>
+   <div><b>Einordnen</b><p>Kategorie, Zeit, Thermomix-Eignung, Ampel und Daily Dozen festlegen. Doppelte Rezepte erkennen.</p></div>
+  </div>
+  <p style="margin-top:16px">Danach landet das Rezept im <b>Eingang</b>, wie in einem Mail-Postfach. Nach rechts wischen übernimmt es in den Fundus, nach links wischen verwirft es, Antippen öffnet es zum Korrigieren. Pro Rezept dauert das etwa 5 Sekunden, und der Fundus bleibt sauber.</p>
+ </div>
+</section>
+
+<section class="band" style="padding-top:0">
+ <div class="wrap grid2">
+  <div>
+   <h2>Eine kleine Web-App, gebaut wie deine Bibliothek-App</h2>
+   <p>Wir nutzen dieselbe Bauweise wie bei deiner Bibliothek: Die App ist eine Webseite auf GitHub Pages, die man am Handy-Startbildschirm ablegt (PWA). Daten liegen in Supabase, damit alle drei dasselbe sehen. Für das Lesen der Screenshots und die Wochenvorschläge rufen wir Claude über die API auf.</p>
+   <p>Cookidoo hat keine offizielle Schnittstelle. Ein kleines Python-Programm übernimmt die Verbindung mit der Community-Bibliothek <code>cookidoo-api</code>. Es läuft auf GitHub Actions und wird per Knopfdruck in der App gestartet. Dein Cookidoo-Passwort liegt dort als geheimer Schlüssel, nie in der App.</p>
+   <div class="warn">Weil die Cookidoo-Verbindung inoffiziell ist, kann sie nach einem Vorwerk-Update ausfallen. Der restliche Fundus funktioniert dann trotzdem weiter.</div>
+  </div>
+  <div class="fig" id="arch" role="img" aria-label="Aufbau: Handy-App, Supabase, Claude, Cookidoo-Brücke"><svg id="archsvg"></svg></div>
+ </div>
+</section>
+
+<section class="band green">
+ <div class="wrap">
+  <h2>Gesundheits-Hinweise nach Dr. Greger</h2>
+  <p>Jedes Rezept bekommt beim Import zwei Bewertungen. Die Ampel richtet sich nach dem Ampelsystem aus „How Not to Die“. Dazu kommt die Liste der Daily-Dozen-Gruppen, die eine Portion abdeckt. Im Wochenplan siehst du, welche Gruppen in der Woche fehlen. Die Wochenvorschläge gleichen diese Lücken gezielt aus.</p>
+  <div class="light">
+   <div style="background:#2e8b4a"><b>Grün</b><p>Unverarbeitete pflanzliche Lebensmittel: Hülsenfrüchte, Gemüse, Obst, Vollkorn, Nüsse, Samen</p></div>
+   <div style="background:#b98510"><b>Gelb</b><p>Verarbeitete pflanzliche Lebensmittel wie Weißmehl, Tofu-Fertigprodukte oder Pflanzenöl sowie unverarbeitete tierische</p></div>
+   <div style="background:#c94a3a"><b>Rot</b><p>Verarbeitete tierische Produkte wie Wurst und Speck sowie stark verarbeitete Lebensmittel</p></div>
+  </div>
+  <h3 style="margin-top:26px">Die Daily Dozen als Tagesziel</h3>
+  <div class="scroll"><table class="stack" style="color:inherit"><thead><tr><th>Gruppe</th><th>Portionen/Tag</th><th>Beispiel einer Portion</th></tr></thead><tbody id="dozen"></tbody></table></div>
+  <p class="note" style="margin-top:10px">Quelle: nutritionfacts.org, Daily-Dozen-Checkliste. Die Einstufung macht Claude beim Import. Sie dient zur Orientierung und ersetzt keine ärztliche Beratung. Bei jedem Rezept kannst du sie selbst korrigieren.</p>
+ </div>
+</section>
+
+<section class="band">
+ <div class="wrap grid2">
+  <div>
+   <h2>Instagram: Teilen statt Mitlesen</h2>
+   <p>Eine gespeicherte Instagram-Sammlung lässt sich nicht verlässlich automatisch auslesen. Instagram bietet dafür keine Schnittstelle. Ein Skript müsste sich mit deinem Konto anmelden, und solche Konten sperrt Instagram häufig.</p>
+   <p>Ich schlage drei sichere Wege vor:</p>
+   <ul>
+    <li><b>Teilen-Knopf:</b> In Instagram „Teilen“ tippen und „Fundus“ wählen. Auf iPhone und iPad übernimmt das ein Kurzbefehl im Teilen-Menü.</li>
+    <li><b>Screenshot-Stapel:</b> Mehrere Screenshots auf einmal auswählen. Claude erkennt, welche Bilder zu einem Rezept gehören.</li>
+    <li><b>Sammel-Export:</b> Über „Deine Informationen herunterladen“ liefert Instagram deine gespeicherten Beiträge. Diese Datei kann der Fundus zum Beispiel einmal im Monat einlesen.</li>
+   </ul>
+  </div>
+  <div>
+   <h2>Wochenplan am Sonntag</h2>
+   <p>Jeden Sonntag stellt Claude 7 Vorschläge aus dem Fundus zusammen. Dabei achtet es auf vier Dinge:</p>
+   <ul>
+    <li>etwa die Hälfte Lieblingsrezepte, der Rest noch nie oder lange nicht gekocht</li>
+    <li>möglichst viele erfüllte Daily-Dozen-Gruppen über die Woche</li>
+    <li>unter der Woche schnelle Gerichte, am Wochenende auch aufwendigere</li>
+    <li>Zutaten, die sich überschneiden, damit weniger übrig bleibt</li>
+   </ul>
+   <p>Alle drei können Vorschläge mit Daumen hoch oder runter bewerten oder einen Tag tauschen. Danach erstellt die App die Einkaufsliste: Mengen werden zusammengezählt und nach Supermarkt-Bereichen sortiert. Ein Knopf schickt die Liste an Cookidoo. Thermomix-Rezepte landen zusätzlich im Cookidoo-Wochenplan und damit direkt am Gerät.</p>
+  </div>
+ </div>
+</section>
+
+<section class="band" style="padding-top:0">
+ <div class="wrap">
+  <h2>In vier Stufen umsetzen, nutzbar ab der ersten</h2>
+  <ol class="steps" id="steps"></ol>
+  <h3 style="margin-top:28px">Laufende Kosten</h3>
+  <div class="scroll"><table class="stack"><thead><tr><th>Baustein</th><th>Wofür</th><th style="text-align:right">pro Monat</th></tr></thead><tbody id="cost"></tbody></table></div>
+  <p class="note" style="margin-top:8px">Schätzung für etwa 40 Importe und 4 Wochenpläne im Monat. Das Cookidoo-Abo hast du bereits.</p>
+ </div>
+</section>
+
+<section class="band green">
+ <div class="wrap">
+  <h2>Entschieden am 8. Dezember</h2>
+  <div class="grid3">
+   <div class="card"><h3>Nur Apple-Geräte</h3><p>Fundus läuft auf iPhone, iPad und MacBook als Web-App vom Home-Bildschirm. Zum Teilen aus Instagram oder Fotos dient ein Kurzbefehl „An Fundus senden“ im Teilen-Menü.</p></div>
+   <div class="card"><h3>Ein Cookidoo-Konto</h3><p>Die Brücke nutzt dein Cookidoo-Konto. Alle drei schicken Einkaufslisten und Rezepte dorthin.</p></div>
+   <div class="card"><h3>Rot wird nur gekennzeichnet</h3><p>Rezepte mit roter Ampel bleiben im Fundus und im Wochenplan erlaubt. Sie tragen aber deutlich sichtbar ihr Etikett.</p></div>
+  </div>
+ </div>
+</section>
+
+<footer class="band"><div class="wrap">Konzeptentwurf, Stand 8. Dezember 2026. Cookidoo und Thermomix sind Marken von Vorwerk. Die Anbindung erfolgt über eine inoffizielle Community-Bibliothek.</div></footer>
+
+<script>
+{
+const week=[["Mo","Rote-Linsen-Dal","25 Min · Thermomix","g"],["Di","Ofengemüse mit Hummus","30 Min","g"],["Mi","Vollkorn-Pasta Brokkoli","20 Min · Thermomix","g"],["Do","Süßkartoffel-Bowl ♥","35 Min","g"],["Fr","Pizza mit Vollkornboden","40 Min","y"],["Sa","Kichererbsen-Curry ♥","45 Min · Thermomix","g"],["So","Noch offen","2 Vorschläge","y"]];
+document.getElementById('week').innerHTML=week.map(w=>`<div class="day"><span class="d">${w[0]}</span><div><div class="t"><span class="amp ${w[3]}"></span>${w[1]}</div><div class="s">${w[2]}</div></div><div class="thumb">${w[1]==='Süßkartoffel-Bowl ♥'?'<svg width="40" height="40"><use href="#bowl"/></svg>':''}</div></div>`).join('');
+const dd=[["Bohnen","f"],["Beeren",""],["Obst","h"],["Kohl","f"],["Grünes","f"],["Gemüse","f"],["Lein",""],["Nüsse","f"],["Gewürz","f"],["Getreide",""],["Getränk",""],["Bewegung",""]];
+document.getElementById('dd').innerHTML=dd.map(d=>`<div><b class="${d[1]}"></b>${d[0]}</div>`).join('');
+const ing=[["Belugalinsen","200 g"],["Süßkartoffel","2 Stück"],["Grünkohl","150 g"],["Kichererbsen","1 Dose"],["Tahini","3 EL"],["Granatapfel","½ Stück"]];
+document.getElementById('ing').innerHTML=ing.map(i=>`<div class="row"><span>${i[0]}</span><span>${i[1]}</span></div>`).join('');
+const ico={cam:'<path d="M4 8h4l2-3h4l2 3h4v11H4z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/>',tag:'<path d="M3 12V4h8l10 10-8 8z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="7.5" cy="8" r="1.5" fill="currentColor"/>',heart:'<path d="M12 20s-8-5-8-11a4.5 4.5 0 0 1 8-2.5A4.5 4.5 0 0 1 20 9c0 6-8 11-8 11z" fill="currentColor"/>',leaf:'<path d="M5 19C5 9 11 4 20 4c0 9-5 15-15 15zM5 19l8-8" fill="none" stroke="currentColor" stroke-width="2"/>',cal:'<rect x="3" y="5" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 10h18M8 3v4M16 3v4" stroke="currentColor" stroke-width="2"/>',cart:'<path d="M3 4h3l2 11h11l2-8H7" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="19" r="1.6" fill="currentColor"/><circle cx="18" cy="19" r="1.6" fill="currentColor"/>'};
+const feat=[["cam","Rezepte aus Screenshots","Screenshot, Foto oder Link teilen. Claude liest Titel, Zutaten, Mengen und Schritte heraus. Du prüfst kurz und speicherst."],["tag","Grobe Kategorien","Frühstück, Hauptgericht, Suppe, Salat, Bowl, Brot und Gebäck, Süßes, Snack. Dazu Merkmale wie schnell, vegan, Thermomix und Vorkochen."],["heart","Favoriten und Bewertungen","Jeder gibt nach dem Kochen bis zu 5 Sterne. Rezepte mit 4,5 Sternen oder mehr werden automatisch zum Familienliebling. Du kannst Lieblinge auch selbst markieren."],["leaf","Gesundheits-Ampel","Ampel und Daily-Dozen-Gruppen pro Rezept, mit konkreten Tipps zum Verbessern, etwa Sahne durch Cashewcreme ersetzen."],["cal","Wochenplan","Sonntags 7 Vorschläge aus dem Fundus, abgestimmt auf Lieblinge, Abwechslung und fehlende Daily-Dozen-Gruppen."],["cart","Cookidoo-Anschluss","Die Einkaufsliste geht an Cookidoo. Eigene Rezepte werden als Cookidoo-Rezepte angelegt. Rezepte ohne Thermomix bleiben im Fundus."]];
+document.getElementById('feat').innerHTML=feat.map(f=>`<div class="card"><div class="ic"><svg viewBox="0 0 24 24">${ico[f[0]]}</svg></div><h3>${f[1]}</h3><p>${f[2]}</p></div>`).join('');
+const dozen=[["Hülsenfrüchte","3","½ Tasse gekochte Linsen, Bohnen oder Kichererbsen"],["Beeren","1","½ Tasse frische oder TK-Beeren"],["Anderes Obst","3","1 Apfel oder 1 Banane"],["Kreuzblütler","1","½ Tasse Brokkoli, Kohl oder Rucola"],["Blattgrün","2","1 Tasse roher Spinat oder Grünkohl"],["Anderes Gemüse","2","½ Tasse Karotten, Paprika oder Pilze"],["Leinsamen","1","1 EL gemahlen"],["Nüsse und Samen","1","¼ Tasse Nüsse oder 2 EL Nussmus"],["Kräuter und Gewürze","1","¼ TL Kurkuma"],["Vollkorn","3","½ Tasse Haferflocken oder Vollkornnudeln"],["Getränke","5","1 Glas Wasser oder Tee"],["Bewegung","1","90 Min zügig gehen oder 40 Min intensiv"]];
+document.getElementById('dozen').innerHTML=dozen.map(d=>`<tr><td data-l="Gruppe">${d[0]}</td><td data-l="Portionen" class="n" style="text-align:left">${d[1]}</td><td data-l="Beispiel">${d[2]}</td></tr>`).join('');
+const steps=[["Stufe 1","2–3 Abende","Rezeptfundus mit Screenshot-Import, Kategorien, Suche, Favoriten und Sternen. Anmeldung für drei Personen. Ab hier täglich nutzbar."],["Stufe 2","1–2 Abende","Gesundheits-Ampel und Daily-Dozen-Auswertung pro Rezept. Bestehende Rezepte werden nachträglich bewertet."],["Stufe 3","2 Abende","Wochenplan am Sonntag mit Abstimmung, Einkaufsliste mit Mengen-Summen, Versand der Liste an Cookidoo."],["Stufe 4","2 Abende","Eigene Rezepte als Cookidoo-Rezepte anlegen, Teilen-Knopf aus Instagram, monatlicher Import des Instagram-Exports."]];
+document.getElementById('steps').innerHTML=steps.map(s=>`<li><div class="ph">${s[0]}<small>${s[1]}</small></div><div>${s[2]}</div></li>`).join('');
+const cost=[["GitHub Pages","App ausliefern","0 €"],["Supabase","Rezepte, Fotos, Anmeldung (Gratis-Stufe)","0 €"],["Claude API","Screenshots lesen, Bewertung, Wochenplan","ca. 2–4 €"],["GitHub Actions","Cookidoo-Brücke","0 €"]];
+document.getElementById('cost').innerHTML=cost.map(c=>`<tr><td data-l="Baustein"><b>${c[0]}</b></td><td data-l="Wofür">${c[1]}</td><td data-l="pro Monat" class="n">${c[2]}</td></tr>`).join('');
+let s=7;const rnd=()=>(s=s*16807%2147483647)/2147483647;
+let sp='',pm='';for(let i=0;i<9;i++){const x=118+rnd()*44,y=66+rnd()*44,r=rnd()*40;sp+=`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="13" height="12" rx="3" fill="${i%2?'#e2782b':'#ef8d3a'}" stroke="#c9631f" stroke-width=".8" transform="rotate(${r.toFixed(0)} ${x+6} ${y+6})"/>`}
+for(let i=0;i<26;i++){const a=rnd()*6.28,d=10+rnd()*58;pm+=`<circle cx="${(100+Math.cos(a)*d).toFixed(1)}" cy="${(102+Math.sin(a)*d).toFixed(1)}" r="${(1.6+rnd()*1.2).toFixed(1)}"/>`}
+document.getElementById('sp').innerHTML=sp;document.getElementById('pom').innerHTML=pm;
+const a=document.getElementById('archsvg');
+const draw=()=>{const W=a.clientWidth,H=a.clientHeight,nar=W<480;
+ const bw=nar?W*0.42:Math.min(170,W*0.3),bh=56;
+ const nodes=[["App am Handy","PWA · 3 Personen",W/2,H*0.16,"#1f4d2b"],["Supabase","Rezepte · Fotos · Pläne",W/2,H*0.5,"#2e6b3d"],["Claude API","Lesen · Bewerten · Planen",nar?W*0.26:W*0.2,H*0.84,"#b0164f"],["Cookidoo-Brücke","Python · GitHub Actions",nar?W*0.74:W*0.8,H*0.84,"#0d5f86"]];
+ const ln=(i,j,t)=>{const A=nodes[i],B=nodes[j];const mx=(A[2]+B[2])/2,my=(A[3]+B[3])/2;return `<line x1="${A[2]}" y1="${A[3]+bh/2}" x2="${B[2]}" y2="${B[3]-bh/2}" stroke="var(--mut)" stroke-width="2" stroke-dasharray="${j===3?'6 5':'0'}"/><text x="${mx+(B[2]<A[2]?-8:8)}" y="${my}" text-anchor="${B[2]<A[2]?'end':'start'}" style="font-size:13px;fill:var(--mut)">${t}</text>`};
+ let o=ln(0,1,'speichern')+ln(1,2,nar?'':'Screenshot')+ln(1,3,nar?'':'Liste');
+ o+=nodes.map(n=>`<rect x="${n[2]-bw/2}" y="${n[3]-bh/2}" width="${bw}" height="${bh}" rx="12" fill="${n[4]}"/><text x="${n[2]}" y="${n[3]-4}" text-anchor="middle" style="fill:#fff;font-weight:700">${n[0]}</text><text x="${n[2]}" y="${n[3]+15}" text-anchor="middle" style="fill:#fff;opacity:.85;font-size:12px">${n[1]}</text>`).join('');
+ const cx=nodes[3][2];o+=`<text x="${cx}" y="${Math.min(H-6,nodes[3][3]+bh/2+20)}" text-anchor="middle" style="font-size:13px;fill:var(--mut)">→ Cookidoo · Thermomix</text>`;
+ a.innerHTML=o};
+const ro=new ResizeObserver(draw);ro.observe(a);
+}
+</script>
+</body>
+</html>

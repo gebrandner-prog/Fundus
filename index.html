@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Fundus</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f4d2b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Fundus">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+
+<!-- Anmeldung -->
+<section id="login" class="login" hidden>
+  <div class="login-card">
+    <div class="logo-big" aria-hidden="true"></div>
+    <h1>Fundus</h1>
+    <p>Unsere Familienrezepte, gesund und gut sortiert.</p>
+    <form id="login-form">
+      <label for="login-email">E-Mail</label>
+      <input id="login-email" type="email" autocomplete="username" required>
+      <label for="login-pw">Passwort</label>
+      <input id="login-pw" type="password" autocomplete="current-password" required>
+      <button class="btn" type="submit">Anmelden</button>
+      <p id="login-msg" class="msg" role="alert"></p>
+    </form>
+  </div>
+</section>
+
+<!-- App -->
+<div id="app" hidden>
+  <header class="bar">
+    <h1 id="view-title">Fundus</h1>
+    <span id="demo-badge" class="demo" hidden>Demo</span>
+  </header>
+
+  <main>
+    <!-- Fundus -->
+    <section id="v-fundus" class="view">
+      <div class="search">
+        <input id="q" type="search" placeholder="Rezept oder Zutat suchen" autocomplete="off">
+      </div>
+      <div class="chips scroll" id="cat-chips"></div>
+      <div class="chips scroll" id="filter-chips"></div>
+      <p class="count" id="count"></p>
+      <div class="grid" id="list"></div>
+    </section>
+
+    <!-- Eingang -->
+    <section id="v-eingang" class="view" hidden>
+      <p class="lead">Neue Rezepte aus euren Screenshots. Nach rechts wischen übernimmt, nach links verwirft, Antippen öffnet.</p>
+      <div id="imports"></div>
+      <div id="inbox"></div>
+    </section>
+
+    <!-- Hinzufügen -->
+    <section id="v-neu" class="view" hidden>
+      <div id="drop" class="drop">
+        <div class="drop-ic" aria-hidden="true"></div>
+        <h2>Screenshots hinzufügen</h2>
+        <p>Bis zu 10 Bilder auf einmal. Bilder eines Beitrags werden automatisch zu einem Rezept.</p>
+        <label class="btn" for="files">Bilder auswählen</label>
+        <input id="files" type="file" accept="image/*" multiple hidden>
+      </div>
+      <div id="preview" class="preview"></div>
+      <label for="note" class="lbl">Notiz oder Link (optional)</label>
+      <input id="note" type="text" placeholder="z. B. Link zum Beitrag">
+      <button id="send" class="btn" disabled>An Fundus senden</button>
+      <p id="send-msg" class="msg" role="status"></p>
+
+      <details class="box" id="shortcut-box">
+        <summary>iPhone-Kurzbefehl einrichten</summary>
+        <p>Damit schickst du Screenshots direkt aus Instagram oder der Fotos-App an Fundus. Die genaue Anleitung steht in der Datei ANLEITUNG.md. Diese zwei Werte brauchst du dafür:</p>
+        <p class="lbl">Adresse</p>
+        <div class="copyrow"><code id="fn-url"></code><button class="btn small alt" data-copy="fn-url">Kopieren</button></div>
+        <p class="lbl">Dein persönlicher Import-Schlüssel</p>
+        <div class="copyrow"><code id="my-token">–</code><button class="btn small alt" data-copy="my-token">Kopieren</button></div>
+        <p class="hint">Behandle den Schlüssel wie ein Passwort. Wer ihn kennt, kann Bilder an euren Fundus schicken.</p>
+      </details>
+    </section>
+
+    <!-- Mehr -->
+    <section id="v-mehr" class="view" hidden>
+      <div class="box">
+        <p>Angemeldet als <b id="me-name">–</b></p>
+        <p class="hint" id="members"></p>
+        <button id="logout" class="btn alt">Abmelden</button>
+      </div>
+      <div class="box">
+        <h3>Gesundheits-Ampel</h3>
+        <p><span class="amp gruen"></span><b>Grün</b> überwiegend unverarbeitet pflanzlich</p>
+        <p><span class="amp gelb"></span><b>Gelb</b> verarbeitet pflanzlich oder unverarbeitet tierisch</p>
+        <p><span class="amp rot"></span><b>Rot</b> verarbeitet tierisch oder stark verarbeitet</p>
+        <p class="hint">Nach Dr. Michael Greger, nutritionfacts.org. Die Einstufung macht Claude beim Import. Sie dient der Orientierung und ersetzt keine ärztliche Beratung.</p>
+      </div>
+      <p class="hint center" id="app-version"></p>
+    </section>
+  </main>
+
+  <nav class="tabs" id="tabs">
+    <button data-v="fundus" class="on"><i class="ti ti-book"></i>Fundus</button>
+    <button data-v="eingang"><i class="ti ti-inbox"></i>Eingang<b id="inbox-badge" hidden></b></button>
+    <button data-v="neu"><i class="ti ti-plus"></i>Hinzufügen</button>
+    <button data-v="mehr"><i class="ti ti-more"></i>Mehr</button>
+  </nav>
+</div>
+
+<!-- Rezept-Ansicht (Vollbild) -->
+<section id="detail" class="detail" hidden></section>
+
+<!-- Kurze Meldungen -->
+<div id="toast" class="toast" role="status" hidden></div>
+
+<script src="config.js?v=1"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.1/dist/umd/supabase.min.js"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>
