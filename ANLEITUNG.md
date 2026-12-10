@@ -32,6 +32,8 @@ on conflict (user_id) do nothing;
    (Kurzbefehl-Bilder, die innerhalb von 25 Sekunden hintereinander kommen, werden ein Rezept).
 8. **Tägliches Dutzend:** Inhalt von `supabase/dutzend.sql` im SQL Editor einfügen → **Run**
    (persönliche Abhak-Liste unter „Mehr“, jede Person sieht nur ihre eigenen Häkchen).
+9. **Meldungen entfernen:** Inhalt von `supabase/meldungen.sql` im SQL Editor einfügen → **Run**
+   (Fehlermeldungen im Eingang lassen sich mit ✕ wegtippen).
 
 ## 2. Claude-Schlüssel hinterlegen (einmalig)
 

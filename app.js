@@ -6,7 +6,7 @@
 // ============================================================
 "use strict";
 
-const APP_VERSION = 11;
+const APP_VERSION = 12;
 const CFG = window.FUNDUS_CONFIG || {};
 const DEMO = /[?&]demo\b/.test(location.search) || !CFG.supabaseUrl || !CFG.supabaseAnonKey;
 const FN_URL = (CFG.supabaseUrl || "https://DEIN-PROJEKT.supabase.co") + "/functions/v1/fundus-import";
@@ -215,6 +215,12 @@ const api = {
     const { error } = await sb.from("recipe_ratings").upsert({ recipe_id: id, user_id: mine, stars, updated_at: new Date().toISOString() });
     if (error) throw error;
   },
+  async dismissImport(id) {
+    S.imports = S.imports.filter((x) => x.id !== id);
+    if (DEMO) return;
+    const { error } = await sb.rpc("fundus_dismiss_import", { p_import: id });
+    if (error) throw error;
+  },
   async refreshImports() {
     if (DEMO) return false;
     const before = S.imports.filter(busy).length;
@@ -345,7 +351,7 @@ function renderInbox(inbox) {
       ? `<div class="imp"><span class="spin"></span><span>${x.image_count === 1 ? "1 Seite" : x.image_count + " Seiten"} erhalten, warte kurz auf weitere …</span></div>`
     : x.status === "laeuft"
       ? `<div class="imp"><span class="spin"></span><span>${x.image_count === 1 ? "1 Bild" : x.image_count + " Bilder"} werden gelesen …</span></div>`
-      : `<div class="imp err"><span>⚠︎</span><span>${esc(x.message || "Import fehlgeschlagen.")}</span></div>`).join("");
+      : `<div class="imp err"><span>⚠︎</span><span class="m">${esc(x.message || "Import fehlgeschlagen.")}</span><button class="impx" data-impx="${esc(x.id)}" aria-label="Meldung entfernen">✕</button></div>`).join("");
   $("#inbox").innerHTML = inbox.length ? inbox.map((r) => {
     const dup = r.duplicate_of && S.recipes.find((x) => x.id === r.duplicate_of);
     return `<div class="swipe" data-id="${esc(r.id)}">
@@ -654,6 +660,7 @@ async function poll() {
 document.addEventListener("click", async (e) => {
   const t = e.target.closest("button,[data-open]"); if (!t) return;
   if (t.dataset.v) { if (t.hasAttribute("data-close")) closeRecipe(); return show(t.dataset.v); }
+  if (t.dataset.impx) return safe(() => api.dismissImport(t.dataset.impx), render);
   // Tägliches Dutzend
   if (t.dataset.ddday) { S.dzDay = Math.min(0, Math.max(-60, S.dzDay + +t.dataset.ddday)); S.dzInfo = ""; return renderDozen(); }
   if (t.dataset.ddinfo) { S.dzInfo = S.dzInfo === t.dataset.ddinfo ? "" : t.dataset.ddinfo; return renderDozen(); }
