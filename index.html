@@ -14,7 +14,7 @@
   <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 
@@ -37,10 +37,12 @@
 
 <!-- App -->
 <div id="app" hidden>
-  <header class="bar">
+  <!-- schmale Leiste oben: zeigt den Titel klein, sobald der große Titel weggescrollt ist -->
+  <header class="bar" id="bar"><span class="bar-title" id="mini-title" aria-hidden="true">Fundus</span></header>
+  <div class="big">
     <h1 id="view-title">Fundus</h1>
     <span id="demo-badge" class="demo" hidden>Demo</span>
-  </header>
+  </div>
 
   <main>
     <!-- Fundus -->
@@ -138,6 +140,6 @@
 
 <script src="config.js?v=1"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.1/dist/umd/supabase.min.js" integrity="sha384-rONULF7BcIpU+mBrW9/e9DhAVbCUwcewd5ivsb4/z3qqi1anKKkZ+KZpFRHHM3pG" crossorigin="anonymous"></script>
-<script src="app.js?v=13"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>

@@ -6,7 +6,7 @@
 // ============================================================
 "use strict";
 
-const APP_VERSION = 13;
+const APP_VERSION = 14;
 const CFG = window.FUNDUS_CONFIG || {};
 const DEMO = /[?&]demo\b/.test(location.search) || !CFG.supabaseUrl || !CFG.supabaseAnonKey;
 const FN_URL = (CFG.supabaseUrl || "https://DEIN-PROJEKT.supabase.co") + "/functions/v1/fundus-import";
@@ -298,7 +298,8 @@ function show(view) {
   S.view = view;
   $$(".view").forEach((v) => (v.hidden = v.id !== "v-" + view));
   $$("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.v === view));
-  $("#view-title").textContent = { fundus: "Fundus", woche: "Woche", eingang: "Eingang", neu: "Hinzufügen", mehr: "Mehr" }[view];
+  const title = { fundus: "Fundus", woche: "Woche", eingang: "Eingang", neu: "Hinzufügen", mehr: "Mehr" }[view];
+  $("#view-title").textContent = title; $("#mini-title").textContent = title;
   render();
   window.scrollTo(0, 0);
 }
@@ -585,7 +586,7 @@ function renderDetail() {
   const mine = S.ratings[r.id]?.[S.me.user_id] || 0;
   const others = S.members.filter((m) => m.user_id !== S.me.user_id && S.ratings[r.id]?.[m.user_id]).map((m) => `${m.name} ${"★".repeat(S.ratings[r.id][m.user_id])}`);
   el.innerHTML = `
-    <div class="d-top"><button class="nav" data-close>‹ Zurück</button><button class="nav" data-edit>Bearbeiten</button></div>
+    <div class="d-top"><button class="nav back" data-close>Zurück</button><span class="d-title" aria-hidden="true">${esc(r.title)}</span><button class="nav" data-edit>Bearbeiten</button></div>
     <div class="d-wrap">
       <h2>${esc(r.title)}</h2>
       <p class="d-sum">${esc(r.summary || "")}</p>
@@ -619,7 +620,7 @@ function renderDetail() {
 }
 function renderEdit(r, el) {
   el.innerHTML = `
-    <div class="d-top"><button class="nav" data-cancel>Abbrechen</button><button class="nav strong" data-save>Fertig</button></div>
+    <div class="d-top"><button class="nav" data-cancel>Abbrechen</button><span class="d-title" aria-hidden="true">Bearbeiten</span><button class="nav strong done" data-save>Fertig</button></div>
     <div class="d-wrap edit">
       <label for="e-title">Titel</label><input id="e-title" value="${esc(r.title)}">
       <label for="e-sum">Kurzbeschreibung</label><input id="e-sum" value="${esc(r.summary || "")}">
@@ -678,6 +679,13 @@ async function sendFiles() {
     await api.refreshImports(); render(); poll();
   } catch (e) { msg.className = "msg err"; msg.textContent = e.message; btn.disabled = false; }
 }
+
+// Großer Titel wie in iOS: beim Scrollen erscheint er klein in der Leiste, darunter verschwimmt der Inhalt
+function onScrollBar() { document.body.classList.toggle("scrolled", window.scrollY > 44); }
+window.addEventListener("scroll", onScrollBar, { passive: true });
+document.addEventListener("scroll", (e) => {
+  if (e.target.id === "detail") e.target.classList.toggle("scrolled", e.target.scrollTop > 70);
+}, { passive: true, capture: true });
 
 // Solange Importe laufen, alle 5 Sekunden nachsehen
 async function poll() {
