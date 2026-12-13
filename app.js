@@ -6,7 +6,7 @@
 // ============================================================
 "use strict";
 
-const APP_VERSION = 12;
+const APP_VERSION = 13;
 const CFG = window.FUNDUS_CONFIG || {};
 const DEMO = /[?&]demo\b/.test(location.search) || !CFG.supabaseUrl || !CFG.supabaseAnonKey;
 const FN_URL = (CFG.supabaseUrl || "https://DEIN-PROJEKT.supabase.co") + "/functions/v1/fundus-import";
@@ -444,6 +444,36 @@ const SKIP = /^(wasser|heißes wasser|kaltes wasser|warmes wasser)$/i;
 const planned = (id) => S.plan.find((e) => e.recipe_id === id && !e.done);
 
 // Zutaten aller noch nicht gekochten Gerichte zusammenzählen
+// ---- Supermarkt-Abteilungen, in der Reihenfolge eines typischen Rundgangs ----
+const AISLES = [
+  ["obst", "Obst & Gemüse"], ["brot", "Brot & Gebäck"], ["kuehl", "Kühlregal"], ["fleisch", "Fleisch & Fisch"],
+  ["trocken", "Nudeln, Reis & Hülsenfrüchte"], ["dose", "Konserven & Saucen"], ["backen", "Backen, Öl & Gewürze"],
+  ["frueh", "Frühstück & Aufstriche"], ["nuss", "Nüsse, Samen & Trockenobst"], ["tk", "Tiefkühl"],
+  ["getraenk", "Getränke"], ["sonst", "Sonstiges"],
+];
+// Zuordnung über Stichworte. Die Reihenfolge der Regeln ist wichtig:
+// z. B. „Kokosmilch“ ist Konserve, nicht Kühlregal; „Paprikapulver“ ist Gewürz, nicht Gemüse.
+const AISLE_RULES = [
+  ["tk", /\btk\b|tiefgekühlt|tiefkühl|gefroren/],
+  ["obst", /zuckerschote|grüne bohne|fisolen|frühlingszwiebel|jungzwiebel|chilischote|paprikaschote|zitronensaft|limettensaft|zitronenschale/],
+  ["dose", /kokosmilch|kokoscreme|passiert|tomatenmark|paradeisermark|pizzatomaten|gehackte (tomaten|paradeiser)|in der dose|aus der dose|sojasauce|sojasoße|tamari|senf|ketchup|pesto|currypaste|kapern|oliven(?!öl)|essiggurk|cornichon|sriracha|tahin/],
+  ["fleisch", /huhn|hähnchen|hendl|pute|truthahn|rind|kalb|schwein|faschiert|hackfleisch|speck|schinken|wurst|salami|lachs|thunfisch|fisch|garnele|shrimp|forelle|kabeljau|dorsch/],
+  ["frueh", /haferflocken|dinkelflocken|müsli|granola|cornflakes|ahornsirup|agavendicksaft|agavensirup|dattelsirup|reissirup|honig|marmelade|konfitüre|nussmus|mandelmus|cashewmus|erdnussbutter|erdnussmus/],
+  ["kuehl", /milch|joghurt|jogurt|topfen|quark|käse|parmesan|feta|mozzarella|burrata|ricotta|butter|schlagobers|obers|sahne|rahm|crème|creme fra|skyr|margarine|tofu|tempeh|seitan|hummus|(^|\s)(ei|eier|eigelb|eiklar)(\s|$)/],
+  ["backen", /mehl|stärke|zucker|hefe|backpulver|natron|vanille|kakao|schokolade|kuvertüre|salz|pfeffer|gewürz|curry|kurkuma|kreuzkümmel|kümmel|pulver|zimt|muskat|chiliflocken|oregano|thymian|majoran|lorbeer|kardamom|nelke|garam|ras el|za.?atar|sumach|cayenne|piment|öl\b|öl$|essig|brühe|suppenwürze|suppenwürfel|fond\b|agar|gelatine|getrocknet.*(rosmarin|basilikum|petersilie)/],
+  ["nuss", /nuss|nüsse|mandel|cashew|pinien|kern|sesam|leinsamen|chia|hanfsamen|samen|rosinen|sultaninen|datteln|cranberr|getrocknete|kokosraspel|kokosflocken/],
+  ["trocken", /nudel|pasta|spaghetti|penne|fusilli|farfalle|lasagne|tagliatelle|gnocchi|reis|risotto|quinoa|couscous|bulgur|hirse|buchweizen|polenta|grieß|gries|linsen|bohnen|kichererbsen|spalterbsen|graupen|rollgerste/],
+  ["brot", /brot|semmel|weckerl|gebäck|baguette|toast|wrap|tortilla|pita|fladen|brösel|blätterteig|pizzateig/],
+  ["obst", /apfel|äpfel|birne|banane|beere|zitrone|limette|orange|mandarine|grapefruit|mango|ananas|kiwi|traube|pfirsich|marille|aprikose|zwetschk|pflaume|kirsch|melone|granatapfel|feige|avocado|tomate|paradeiser|gurke|paprika|zucchini|melanzani|aubergine|karotte|möhre|sellerie|lauch|porree|zwiebel|schalotte|knoblauch|ingwer|kartoffel|erdäpfel|kürbis|brokkoli|broccoli|karfiol|blumenkohl|kohl|kraut|kohlsprossen|spinat|mangold|salat|rucola|vogerl|feldsalat|kresse|radieschen|rettich|rübe|rote bete|pastinake|fenchel|spargel|pilz|champignon|seitling|shiitake|chili|petersilie|koriander|basilikum|schnittlauch|minze|dill|rosmarin|kren|meerrettich|mais|erbsen|edamame|sprossen|pak ?choi|artischocke|rhabarber|kräuter|jungzwiebel/],
+  ["getraenk", /saft|wein|bier|mineral|sprudel|\btee\b|kaffee|limo/],
+];
+function aisleOf(name, unit = "") {
+  const n = String(name || "").toLowerCase();
+  if (/^dosen?$/i.test(unit) && !/tk/.test(n)) return "dose";
+  for (const [k, re] of AISLE_RULES) if (re.test(n)) return k;
+  return "sonst";
+}
+
 function shoppingList() {
   const map = new Map();
   for (const e of S.plan) {
@@ -467,9 +497,9 @@ function shoppingList() {
     if (u === "g" && n >= 1000) { n /= 1000; u = "kg"; }
     if (u === "ml" && n >= 1000) { n /= 1000; u = "l"; }
     const qty = [it.hasNum ? fmtNum(n) : "", u, ...it.other].filter(Boolean).join(" ");
-    return { key: it.key, name: it.name, qty, from: [...it.from].join(", "), checked: !!S.shop[it.key]?.checked };
+    return { key: it.key, name: it.name, qty, from: [...it.from].join(", "), checked: !!S.shop[it.key]?.checked, aisle: aisleOf(it.name, it.unit) };
   });
-  for (const x of Object.values(S.shop)) if (x.manual) items.push({ key: x.key, name: x.label, qty: "", from: "selbst ergänzt", checked: x.checked, manual: true });
+  for (const x of Object.values(S.shop)) if (x.manual) items.push({ key: x.key, name: x.label, qty: "", from: "selbst ergänzt", checked: x.checked, manual: true, aisle: aisleOf(x.label) });
   return items.sort((a, b) => a.name.localeCompare(b.name, "de"));
 }
 
@@ -514,7 +544,7 @@ function renderShop(list) {
   el.innerHTML = `
     <form id="shop-add" class="shop-add"><input id="shop-new" placeholder="Eintrag ergänzen, z. B. Hafermilch" autocomplete="off"><button class="btn" type="submit">Dazu</button></form>
     ${list.length ? "" : `<div class="empty"><h3>Liste ist leer</h3><p>Die Zutaten der geplanten Gerichte erscheinen hier automatisch.</p></div>`}
-    <ul class="shop">${todo.map(li).join("")}</ul>
+    ${AISLES.map(([k, label]) => { const g = todo.filter((x) => x.aisle === k); return g.length ? `<h3 class="wday">${esc(label)}</h3><ul class="shop">${g.map(li).join("")}</ul>` : ""; }).join("")}
     ${done.length ? `<h3 class="wday">Erledigt (${done.length})</h3><ul class="shop">${done.map(li).join("")}</ul>` : ""}
     ${list.length ? `<div class="d-acts"><button class="btn" data-share>Liste teilen</button>${done.length ? `<button class="btn alt" data-sreset>Häkchen zurücksetzen</button>` : ""}</div>
     <p class="hint">„Liste teilen“ schickt die offenen Einträge z. B. in Erinnerungen oder Nachrichten.</p>` : ""}`;
@@ -522,7 +552,10 @@ function renderShop(list) {
 
 async function shareList() {
   const items = shoppingList().filter((x) => !x.checked);
-  const text = "Einkaufsliste\n" + items.map((x) => "• " + [x.qty, x.name].filter(Boolean).join(" ")).join("\n");
+  const text = "Einkaufsliste\n" + AISLES.map(([k, label]) => {
+    const g = items.filter((x) => x.aisle === k);
+    return g.length ? "\n" + label + "\n" + g.map((x) => "• " + [x.qty, x.name].filter(Boolean).join(" ")).join("\n") : "";
+  }).join("\n").trimEnd();
   try {
     if (navigator.share) await navigator.share({ title: "Einkaufsliste", text });
     else { await navigator.clipboard.writeText(text); toast("Liste kopiert"); }
