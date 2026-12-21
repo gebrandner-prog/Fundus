@@ -118,3 +118,7 @@ und danach dieselben Schritte 2–6 wie oben.
 
 Bei Änderungen `APP_VERSION` in `app.js`, die Zahl in `version.json` und `?v=` in `index.html`
 gemeinsam hochzählen. Die App zeigt dann „Neue Version verfügbar“.
+
+## 10. Kalorien pro Portion (v15)
+
+Im SQL Editor `supabase/kalorien.sql` ausführen, danach die Funktion `fundus-import` neu veröffentlichen. Bestehende Rezepte unter „Mehr → Kalorien pro Portion“ nachrechnen lassen.
