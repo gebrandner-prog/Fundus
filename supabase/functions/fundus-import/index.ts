@@ -17,6 +17,10 @@
 //    Anmeldung: Kopfzeile  x-fundus-token: <Import-Schlüssel>
 //           oder Kopfzeile Authorization: Bearer <Login der App>
 //
+//  Kalorien nachrechnen (nur angemeldete App):
+//    Body JSON {"action":"kcal","ids":[…]}  → schätzt kcal pro Portion
+//    aus Zutaten und Portionen und speichert sie in recipes.kcal.
+//
 //  Geheimnis, das im Dashboard gesetzt werden muss:
 //    ANTHROPIC_API_KEY   (Edge Functions → Secrets)
 //  SUPABASE_URL und SUPABASE_SERVICE_ROLE_KEY setzt Supabase selbst.
@@ -117,7 +121,7 @@ const SCHEMA = {
         type: "object",
         additionalProperties: false,
         required: ["image_indices", "title", "summary", "category", "tags", "minutes", "servings", "ingredients", "steps",
-          "thermomix", "ampel", "daily_dozen", "health_note", "health_tip", "source_account", "flags", "duplicate_of"],
+          "thermomix", "kcal", "ampel", "daily_dozen", "health_note", "health_tip", "source_account", "flags", "duplicate_of"],
         properties: {
           image_indices: { type: "array", items: int },
           title: str,
@@ -137,6 +141,7 @@ const SCHEMA = {
           },
           steps: { type: "array", items: str },
           thermomix: { type: "boolean" },
+          kcal: { type: "integer", description: "Geschätzte Kilokalorien pro Portion" },
           ampel: { type: "string", enum: ["gruen", "gelb", "rot"] },
           daily_dozen: {
             type: "object",
@@ -154,6 +159,8 @@ const SCHEMA = {
     },
   },
 };
+
+const KCAL_RULES = `- kcal: Schätze die Kilokalorien für EINE Portion (Summe aller Zutaten geteilt durch servings). Nimm übliche Nährwerttabellen (z. B. 100 g rote Linsen roh ≈ 340 kcal, 1 EL Öl ≈ 120 kcal, 1 Dose Kichererbsen abgetropft ≈ 300 kcal). Wasser, Salz und Gewürze zählen nicht. „Öl zum Braten“ ohne Menge ≈ 1 EL für das ganze Rezept, „nach Geschmack“ nur eine kleine Menge. Runde auf 10.`;
 
 const SYSTEM = `Du bist die Rezept-Werkstatt einer Familien-App namens Fundus. Du bekommst Screenshots, meist aus Instagram, Rezept-Webseiten oder Kochbüchern, und machst daraus saubere deutsche Rezepte.
 
@@ -173,7 +180,8 @@ Gesundheit nach Dr. Michael Greger (nutritionfacts.org, „How Not to Die“):
 - daily_dozen: Wie viele Daily-Dozen-Portionen enthält EINE Portion des Rezepts je Gruppe (0, 1, 2 oder 3)? Gruppen: bohnen (½ Tasse Hülsenfrüchte), beeren (½ Tasse), obst (1 Stück), kreuzbluetler (½ Tasse Brokkoli, Kohl, Rucola …), blattgruen (1 Tasse roh), gemuese (½ Tasse sonstiges Gemüse), leinsamen (1 EL gemahlen), nuesse (¼ Tasse Nüsse oder 2 EL Nussmus), gewuerze (¼ TL Kurkuma bzw. reichlich Kräuter und Gewürze), vollkorn (½ Tasse Vollkorngetreide oder Vollkornnudeln).
 - health_note: ein freundlicher Satz, warum das Gericht so eingestuft ist.
 - health_tip: ein konkreter, leicht umsetzbarer Tausch oder Zusatz, der das Gericht gesünder macht (z. B. Sahne durch Cashewcreme ersetzen, 1 EL Leinsamen darüberstreuen). Keine Belehrung, keine medizinischen Versprechen.
-- summary: ein appetitlicher Satz über das Gericht.`;
+- summary: ein appetitlicher Satz über das Gericht.
+${KCAL_RULES}`;
 
 // ---------- Hintergrundarbeit: Claude fragen, Rezepte speichern ----------
 async function processImport(importId: string, userId: string, images: { b64: string; type: string }[], note: string) {
@@ -221,6 +229,7 @@ async function processImport(importId: string, userId: string, images: { b64: st
       ingredients: r.ingredients,
       steps: r.steps,
       thermomix: r.thermomix,
+      kcal: r.kcal > 0 ? r.kcal : null,
       ampel: r.ampel,
       daily_dozen: r.daily_dozen,
       health_note: r.health_note,
@@ -277,6 +286,57 @@ async function collectAndProcess(importId: string, userId: string, note: string)
   }
 }
 
+// ---------- Kalorien für vorhandene Rezepte nachrechnen ----------
+const KCAL_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["items"],
+  properties: {
+    items: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["id", "kcal"],
+        properties: { id: { type: "string" }, kcal: { type: "integer" } },
+      },
+    },
+  },
+};
+
+async function estimateKcal(ids: string[]): Promise<Record<string, number>> {
+  const db = await dbClient();
+  const { data, error } = await db.from("recipes").select("id,title,servings,ingredients").in("id", ids);
+  if (error) throw new Error("Datenbank: " + error.message);
+  if (!data?.length) return {};
+  // deno-lint-ignore no-explicit-any
+  const list = data.map((r: any) => {
+    const ing = (r.ingredients || []).map((i: any) => [i.amount, i.unit, i.name, i.note ? `(${i.note})` : ""].filter(Boolean).join(" ")).join("; ");
+    return `id: ${r.id}\nTitel: ${r.title}\nPortionen: ${r.servings || 4}\nZutaten: ${ing || "(keine)"}`;
+  }).join("\n\n");
+  const response = await (await claudeClient()).beta.messages.create({
+    model: MODEL,
+    max_tokens: 4000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system: `Du schätzt für eine Familien-Rezept-App die Kalorien pro Portion. Gib für jedes Rezept seine id und kcal zurück.\n${KCAL_RULES}`,
+    output_config: { effort: "low", format: { type: "json_schema", schema: KCAL_SCHEMA } },
+    messages: [{ role: "user", content: list }],
+  } as Anthropic.Beta.MessageCreateParamsNonStreaming);
+  if (response.stop_reason === "refusal") throw new Error("Claude hat die Anfrage abgelehnt.");
+  const text = response.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("");
+  const result = JSON.parse(text) as { items: { id: string; kcal: number }[] };
+  const known = new Set(data.map((r: { id: string }) => r.id));
+  const out: Record<string, number> = {};
+  for (const it of result.items) {
+    if (!known.has(it.id) || !(it.kcal > 0)) continue;
+    const { error: e2 } = await db.from("recipes").update({ kcal: it.kcal }).eq("id", it.id);
+    if (e2) throw new Error("Speichern fehlgeschlagen: " + e2.message);
+    out[it.id] = it.kcal;
+  }
+  return out;
+}
+
 function toBase64(bytes: Uint8Array): string {
   let bin = "";
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -301,6 +361,16 @@ async function handle(req: Request): Promise<Response> {
   const who = await whoIsSending(req);
   if (!who) return answer(401, { ok: false, meldung: "Unbekannter Import-Schlüssel oder nicht angemeldet." });
   const userId = who.userId;
+
+  // Kalorien nachrechnen: nur aus der App (Anmeldung), nicht per Kurzbefehl
+  if ((req.headers.get("content-type") ?? "").includes("application/json")) {
+    if (who.viaShortcut) return answer(403, { ok: false, meldung: "Nur aus der App möglich." });
+    const body = await req.json().catch(() => ({}));
+    const ids = Array.isArray(body.ids) ? body.ids.filter((x: unknown) => typeof x === "string").slice(0, 15) : [];
+    if (body.action !== "kcal" || !ids.length) return answer(400, { ok: false, meldung: "Unbekannte Anfrage." });
+    const kcal = await estimateKcal(ids);
+    return answer(200, { ok: true, kcal });
+  }
 
   // Kostenbremse: Selbst ein fremder Schlüssel kann so nur begrenzt Claude-Kosten verursachen.
   const since = new Date(Date.now() - 864e5).toISOString();
