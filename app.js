@@ -6,7 +6,7 @@
 // ============================================================
 "use strict";
 
-const APP_VERSION = 15;
+const APP_VERSION = 16;
 const CFG = window.FUNDUS_CONFIG || {};
 const DEMO = /[?&]demo\b/.test(location.search) || !CFG.supabaseUrl || !CFG.supabaseAnonKey;
 const FN_URL = (CFG.supabaseUrl || "https://DEIN-PROJEKT.supabase.co") + "/functions/v1/fundus-import";
@@ -570,7 +570,7 @@ function renderPlan() {
     if (!g.length) return "";
     return `<h3 class="wday">${label}</h3>` + g.map(({ e, r }) => `
       <div class="wk ${e.done ? "done" : ""}">
-        <button class="wk-t" data-open="${esc(r.id)}"><span class="amp ${esc(r.ampel)}"></span>${esc(r.title)}<small>${[r.category, minutesText(r.minutes)].filter(Boolean).map(esc).join(" · ")}</small></button>
+        <button class="wk-t" data-open="${esc(r.id)}"><span class="amp ${esc(r.ampel)}"></span>${esc(r.title)}<small>${[r.category, minutesText(r.minutes), r.kcal ? `${r.kcal} kcal` : ""].filter(Boolean).map(esc).join(" · ")}</small></button>
         <div class="wk-row">
           <select data-day="${esc(e.id)}" aria-label="Tag für ${esc(r.title)}"><option value="">Tag …</option>${DAYS.map((d, i) => `<option value="${i + 1}" ${e.day === i + 1 ? "selected" : ""}>${d}</option>`).join("")}</select>
           <div class="portions sm"><button data-wp="-1" data-e="${esc(e.id)}" aria-label="weniger Portionen">−</button><b>${e.portions}</b><button data-wp="1" data-e="${esc(e.id)}" aria-label="mehr Portionen">+</button></div>
