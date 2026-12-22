@@ -8,7 +8,7 @@
   --card:light-dark(#ffffff,#1c1c1e);          /* secondarySystemGroupedBackground */
   --card2:light-dark(#f2f2f7,#2c2c2e);         /* tertiary */
   --ink:light-dark(#000000,#ffffff);           /* label */
-  --mut:light-dark(rgba(60,60,67,.6),rgba(235,235,245,.6));   /* secondaryLabel */
+  --mut:light-dark(rgba(60,60,67,.78),rgba(235,235,245,.64));  /* secondaryLabel, kräftiger: kleine Schrift ≥ 4,5:1 */
   --mut2:light-dark(rgba(60,60,67,.3),rgba(235,235,245,.3));  /* tertiaryLabel */
   --line:light-dark(rgba(60,60,67,.18),rgba(84,84,88,.6));    /* separator */
   --fill:light-dark(rgba(118,118,128,.12),rgba(118,118,128,.24)); /* tertiarySystemFill */
@@ -32,6 +32,7 @@ html{font-size:17px}
 html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sf);line-height:1.35;letter-spacing:-.022em;-webkit-text-size-adjust:100%;-webkit-font-smoothing:antialiased}
 body{overflow-x:clip}
 h1,h2,h3{font-weight:700;line-height:1.15;margin:0}
+button,a,label,summary{touch-action:manipulation}
 button,input,textarea,select{font:inherit;color:inherit;letter-spacing:inherit}
 input,textarea,select{font-size:max(1rem,16px);width:100%;padding:11px 14px;border:0;border-radius:10px;background:var(--card);-webkit-appearance:none;appearance:none}
 select{background:var(--fill) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 10l4-4 4 4M8 14l4 4 4-4'/%3E%3C/svg%3E") right 8px center/16px no-repeat;padding-right:30px}
@@ -98,16 +99,27 @@ main{max-width:1100px;margin:0 auto;padding:4px 16px calc(var(--safe-b) + 110px)
 
 /* Rezeptkarten */
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
-.rc{display:flex;flex-direction:column;background:var(--card);border-radius:16px;overflow:hidden;cursor:pointer;border:0;padding:0;text-align:left;transition:transform .15s}
+.rc{display:flex;flex-direction:column;padding:13px 14px 12px;background:var(--card);border-radius:18px;cursor:pointer;border:0;text-align:left;transition:transform .15s}
 .rc:active{transform:scale(.97)}
-.rc .t{padding:14px 14px 12px;display:flex;flex-direction:column;flex:1}
-.rc h3{font-family:var(--ny);font-weight:600;font-size:1.0588rem;line-height:1.2;letter-spacing:0;margin-bottom:6px}
-.rc .heart{color:var(--pink)}
-.rc .sum{font-size:0.7647rem;color:var(--mut);line-height:1.35;letter-spacing:-.005em;margin-bottom:10px;flex:1;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.rc .eye{display:flex;align-items:center;gap:6px;min-height:18px;margin-bottom:7px;font-size:0.7059rem;font-weight:500;color:var(--mut)}
+.rc .eye .amp{flex:none;margin:0}
+.rc .eye .cat{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rc .heart{flex:none;color:var(--pink);font-size:0.8824rem;line-height:1}
+.rc h3{font-family:var(--ny);font-weight:600;font-size:1.0588rem;line-height:1.2;letter-spacing:0;hyphens:auto;text-wrap:pretty}
+.rc .sum{margin:6px 0 0;font-size:0.7647rem;color:var(--mut);line-height:1.35;letter-spacing:-.005em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rc .inplan{align-self:flex-start;margin-top:8px;padding:2px 9px;border-radius:999px;background:var(--tint-bg);font-size:0.7059rem}
+.rc .foot span{white-space:nowrap}
+.rc .foot{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 6px;margin-top:auto;padding-top:12px;font-size:0.7647rem;color:var(--mut);font-variant-numeric:tabular-nums}
+.stars{white-space:nowrap;font-weight:600;color:var(--ink)}
+.stars i{font-style:normal;color:var(--orange)}
+/* Platzhalter, solange noch nie geladen wurde */
+.skel{min-height:150px;gap:10px;cursor:default;animation:puls 1.2s ease-in-out infinite alternate}
+.skel i{height:12px;border-radius:6px;background:var(--fill)}
+.skel i:first-child{width:45%}.skel i:nth-child(2){height:18px}.skel i:last-child{width:75%}
+@keyframes puls{to{opacity:.55}}
 .meta{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:0.7647rem;color:var(--mut);align-items:center}
 .amp{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:1px}
 .amp.gruen{background:var(--gruen)}.amp.gelb{background:var(--gelb)}.amp.rot{background:var(--rot)}
-.stars{color:var(--orange);letter-spacing:1px;white-space:nowrap}
 .empty{grid-column:1/-1;text-align:center;padding:48px 20px;color:var(--mut)}
 .empty h3{color:var(--ink);font-size:1.2941rem;margin-bottom:6px}
 .empty .btn{margin-top:16px}
@@ -151,8 +163,8 @@ main{max-width:1100px;margin:0 auto;padding:4px 16px calc(var(--safe-b) + 110px)
 .copyrow code{flex:1;padding:9px 10px;border-radius:8px;background:var(--fill);font:0.7647rem/1.35 ui-monospace,"SF Mono",Menlo,monospace;overflow-wrap:anywhere}
 
 /* Rezept-Ansicht */
-.detail{position:fixed;inset:0;z-index:20;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;animation:up .32s cubic-bezier(.2,.8,.2,1)}
-@keyframes up{from{transform:translateY(30px);opacity:0}}
+.detail{position:fixed;inset:0;z-index:20;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;animation:up .24s cubic-bezier(.2,.8,.2,1)}
+@keyframes up{from{transform:translateY(16px);opacity:0}}
 .d-top{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px;padding:calc(var(--safe-t) + 4px) 8px 4px;background:var(--glass);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-bottom:.5px solid var(--line)}
 .nav{min-height:44px;padding:0 10px;border:0;background:none;color:var(--tint);font-size:1rem;cursor:pointer}
 .nav.strong{font-weight:600}
@@ -317,3 +329,16 @@ main{max-width:1100px;margin:0 auto;padding:4px 16px calc(var(--safe-b) + 110px)
   :root{--line:light-dark(rgba(60,60,67,.45),rgba(235,235,245,.4));--mut:light-dark(rgba(60,60,67,.85),rgba(235,235,245,.85))}
   .tabs,.dd-c,.shop .chk{box-shadow:0 0 0 1px var(--mut)}
 }
+
+/* iPad und Mac: Eckdaten in einer Zeile, beim Kochen Zutaten links und Schritte rechts */
+@media(min-width:600px){
+  .facts{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .facts>div:nth-child(n+2){border-left:.5px solid var(--line)}
+  .facts>div:nth-child(n+3){border-top:0}
+}
+@media(min-width:900px){
+  .d-wrap:not(.edit){max-width:980px}
+  .cook{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;align-items:start}
+  .cook>div:first-child{position:sticky;top:calc(var(--safe-t) + 40px)}
+}
+@media(hover:hover){.rc:not(.skel):hover{box-shadow:0 4px 18px light-dark(rgba(0,0,0,.08),rgba(0,0,0,.5))}}

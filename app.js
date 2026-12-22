@@ -6,7 +6,7 @@
 // ============================================================
 "use strict";
 
-const APP_VERSION = 16;
+const APP_VERSION = 17;
 const CFG = window.FUNDUS_CONFIG || {};
 const DEMO = /[?&]demo\b/.test(location.search) || !CFG.supabaseUrl || !CFG.supabaseAnonKey;
 const FN_URL = (CFG.supabaseUrl || "https://DEIN-PROJEKT.supabase.co") + "/functions/v1/fundus-import";
@@ -104,6 +104,51 @@ function demoLoad() { try { return JSON.parse(localStorage.getItem(DEMO_KEY)) ||
 function demoSave() { try { localStorage.setItem(DEMO_KEY, JSON.stringify({ recipes: S.recipes, ratings: S.ratings, plan: S.plan, shop: S.shop, dz: S.dz })); } catch {} }
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
 
+// ---------------- Verbindung und Schnellstart ----------------
+// Die Supabase-Bibliothek lädt nebenbei. Bis dahin zeigt die App schon den gespeicherten Stand.
+const sbReady = DEMO ? Promise.resolve() : new Promise((ok, no) => {
+  if (window.supabase) return ok();
+  const el = $("#sb-lib"), fail = () => no(new Error("Keine Verbindung zum Server"));
+  el.addEventListener("load", ok); el.addEventListener("error", fail); setTimeout(fail, 20000);
+}).then(() => { sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true } }); });
+sbReady.catch(() => {});
+
+// Letzter Stand am Gerät (ohne Import-Schlüssel), wird beim Abmelden gelöscht
+const CACHE_KEY = "fundus-stand-v1";
+const CACHED = ["me", "members", "recipes", "ratings", "imports", "plan", "shop", "dz"];
+function storedUid() {
+  try { return JSON.parse(localStorage.getItem(`sb-${new URL(CFG.supabaseUrl).hostname.split(".")[0]}-auth-token`))?.user?.id || null; } catch { return null; }
+}
+function cacheLoad(uid) {
+  try {
+    const c = JSON.parse(localStorage.getItem(CACHE_KEY));
+    if (!c || c.me?.user_id !== uid) return false;
+    for (const k of CACHED) if (c[k]) S[k] = c[k];
+    return true;
+  } catch { return false; }
+}
+function cacheClear() { clearTimeout(cacheSave.t); try { localStorage.removeItem(CACHE_KEY); } catch {} }
+function cacheNow() {
+  clearTimeout(cacheSave.t); cacheSave.t = 0;
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify(Object.fromEntries(CACHED.map((k) => [k, S[k]])))); } catch {}
+}
+function cacheSave() { if (DEMO || !S.me) return; clearTimeout(cacheSave.t); cacheSave.t = setTimeout(cacheNow, 400); }
+window.addEventListener("pagehide", () => { if (cacheSave.t) cacheNow(); });
+
+// Änderungen gehen der Reihe nach an den Server; die Anzeige wartet nicht darauf
+const W = { chain: Promise.resolve(), pending: 0, count: 0 };
+function push(job) {
+  W.pending++; W.count++;
+  const p = W.chain.then(async () => {
+    await sbReady;
+    const { data, error } = await job();
+    if (error) throw error;
+    return data;
+  }).finally(() => { W.pending--; W.count++; });
+  W.chain = p.then(cacheSave, () => {});
+  return p;
+}
+
 // ---------------- Daten-Schicht ----------------
 const api = {
   async load() {
@@ -115,79 +160,81 @@ const api = {
       S.token = "demo-schluessel";
       return;
     }
-    const uid = (await sb.auth.getUser()).data.user?.id;
+    await sbReady;
+    const uid = (await sb.auth.getSession()).data.session?.user?.id;
+    if (!uid) throw new Error("Keine Verbindung zum Server");
     const since = new Date(Date.now() - 864e5 * 62);
-    const [m, r, rt, im, wp, si, tk, dz] = await Promise.all([
-      sb.from("fundus_members").select("user_id,name"),
-      sb.from("recipes").select("*").neq("status", "verworfen").order("created_at", { ascending: false }),
-      sb.from("recipe_ratings").select("recipe_id,user_id,stars"),
-      sb.from("fundus_imports").select("*").gte("created_at", new Date(Date.now() - 864e5 * 2).toISOString()).order("created_at", { ascending: false }),
-      sb.from("week_plan").select("*").order("created_at"),
-      sb.from("shopping_items").select("*"),
-      sb.rpc("fundus_my_token"),
-      sb.from("daily_dozen_log").select("day,counts").eq("user_id", uid).gte("day", dayKey(since)),
-    ]);
-    if (m.error) throw m.error;
-    S.members = m.data || [];
-    const meRow = S.members.find((x) => x.user_id === uid);
-    if (!meRow) throw new Error("Dieses Konto ist noch nicht als Familienmitglied eingetragen (Tabelle fundus_members).");
-    S.me = meRow; S.token = tk.data || "";
-    S.recipes = r.data || [];
-    S.ratings = {};
-    for (const x of rt.data || []) (S.ratings[x.recipe_id] ||= {})[x.user_id] = x.stars;
-    S.imports = im.data || [];
-    S.plan = wp.data || [];
-    S.shop = Object.fromEntries((si.data || []).map((x) => [x.key, x]));
-    S.dz = Object.fromEntries((dz.data || []).map((x) => [x.day, x.counts || {}]));
+    for (let i = 0; i < 4; i++) {
+      await W.chain;                 // erst eigene Änderungen fertig speichern
+      const before = W.count;
+      const [m, r, rt, im, wp, si, tk, dz] = await Promise.all([
+        sb.from("fundus_members").select("user_id,name"),
+        sb.from("recipes").select("*").neq("status", "verworfen").order("created_at", { ascending: false }),
+        sb.from("recipe_ratings").select("recipe_id,user_id,stars"),
+        sb.from("fundus_imports").select("*").gte("created_at", new Date(Date.now() - 864e5 * 2).toISOString()).order("created_at", { ascending: false }),
+        sb.from("week_plan").select("*").order("created_at"),
+        sb.from("shopping_items").select("*"),
+        S.token ? { data: S.token } : sb.rpc("fundus_my_token"),
+        sb.from("daily_dozen_log").select("day,counts").eq("user_id", uid).gte("day", dayKey(since)),
+      ]);
+      if (m.error) throw m.error;
+      if (r.error) throw r.error;
+      const meRow = (m.data || []).find((x) => x.user_id === uid);
+      if (!meRow) throw Object.assign(new Error("Dieses Konto ist noch nicht als Familienmitglied eingetragen (Tabelle fundus_members)."), { noMember: true });
+      if (W.count !== before) continue;   // währenddessen wurde etwas geändert: nochmals laden statt überschreiben
+      S.members = m.data; S.me = meRow; S.recipes = r.data || [];
+      if (!tk.error) S.token = tk.data || "";
+      if (!rt.error) { S.ratings = {}; for (const x of rt.data || []) (S.ratings[x.recipe_id] ||= {})[x.user_id] = x.stars; }
+      if (!im.error) S.imports = im.data || [];
+      if (!wp.error) S.plan = wp.data || [];
+      if (!si.error) S.shop = Object.fromEntries((si.data || []).map((x) => [x.key, x]));
+      if (!dz.error) S.dz = Object.fromEntries((dz.data || []).map((x) => [x.day, x.counts || {}]));
+      cacheSave();
+      return;
+    }
   },
   // ---- Tägliches Dutzend (nur die eigenen Häkchen) ----
   async dzSet(day, counts) {
     S.dz[day] = counts;
     if (DEMO) return demoSave();
-    const { error } = await sb.from("daily_dozen_log").upsert({ user_id: S.me.user_id, day, counts, updated_at: new Date().toISOString() });
-    if (error) throw error;
+    await push(() => sb.from("daily_dozen_log").upsert({ user_id: S.me.user_id, day, counts, updated_at: new Date().toISOString() }));
   },
   // ---- Wochenplan ----
   async planAdd(recipe_id, portions) {
     const row = { id: newId(), recipe_id, portions, day: null, done: false, created_at: new Date().toISOString() };
     if (DEMO) { S.plan.push(row); return demoSave(); }
-    const { data, error } = await sb.from("week_plan").insert({ recipe_id, portions }).select().single();
-    if (error) throw error;
-    S.plan.push(data);
+    S.plan.push(row);
+    await push(() => sb.from("week_plan").insert({ id: row.id, recipe_id, portions }));
   },
   async planUpdate(id, patch) {
     Object.assign(S.plan.find((x) => x.id === id) || {}, patch);
     if (DEMO) return demoSave();
-    const { error } = await sb.from("week_plan").update(patch).eq("id", id);
-    if (error) throw error;
+    await push(() => sb.from("week_plan").update(patch).eq("id", id));
   },
   async planRemove(id) {
     S.plan = S.plan.filter((x) => x.id !== id);
     if (DEMO) return demoSave();
-    const { error } = await sb.from("week_plan").delete().eq("id", id);
-    if (error) throw error;
+    await push(() => sb.from("week_plan").delete().eq("id", id));
   },
   async planClear() {
     S.plan = []; S.shop = {};
     if (DEMO) return demoSave();
-    const a = await sb.from("week_plan").delete().not("id", "is", null);
-    if (a.error) throw a.error;
-    const b = await sb.from("shopping_items").delete().neq("key", "");
-    if (b.error) throw b.error;
+    await Promise.all([
+      push(() => sb.from("week_plan").delete().not("id", "is", null)),
+      push(() => sb.from("shopping_items").delete().neq("key", "")),
+    ]);
   },
   // ---- Einkaufsliste ----
   async shopSet(key, patch) {
     const row = { ...(S.shop[key] || { key, manual: false, label: null, checked: false }), ...patch, updated_at: new Date().toISOString() };
     S.shop[key] = row;
     if (DEMO) return demoSave();
-    const { error } = await sb.from("shopping_items").upsert(row);
-    if (error) throw error;
+    await push(() => sb.from("shopping_items").upsert(row));
   },
   async shopRemove(key) {
     delete S.shop[key];
     if (DEMO) return demoSave();
-    const { error } = await sb.from("shopping_items").delete().eq("key", key);
-    if (error) throw error;
+    await push(() => sb.from("shopping_items").delete().eq("key", key));
   },
   async newToken() {
     if (DEMO) return "demo-" + newId().slice(0, 8);
@@ -199,32 +246,30 @@ const api = {
     const r = S.recipes.find((x) => x.id === id);
     Object.assign(r, patch);
     if (DEMO) return demoSave();
-    const { error } = await sb.from("recipes").update(patch).eq("id", id);
-    if (error) throw error;
+    await push(() => sb.from("recipes").update(patch).eq("id", id));
   },
   async remove(id) {
     S.recipes = S.recipes.filter((x) => x.id !== id);
     if (DEMO) return demoSave();
-    const { error } = await sb.from("recipes").update({ status: "verworfen" }).eq("id", id);
-    if (error) throw error;
+    await push(() => sb.from("recipes").update({ status: "verworfen" }).eq("id", id));
   },
   async rate(id, stars) {
     const mine = S.me.user_id;
     (S.ratings[id] ||= {})[mine] = stars;
     if (DEMO) return demoSave();
-    const { error } = await sb.from("recipe_ratings").upsert({ recipe_id: id, user_id: mine, stars, updated_at: new Date().toISOString() });
-    if (error) throw error;
+    await push(() => sb.from("recipe_ratings").upsert({ recipe_id: id, user_id: mine, stars, updated_at: new Date().toISOString() }));
   },
   async dismissImport(id) {
     S.imports = S.imports.filter((x) => x.id !== id);
     if (DEMO) return;
-    const { error } = await sb.rpc("fundus_dismiss_import", { p_import: id });
-    if (error) throw error;
+    await push(() => sb.rpc("fundus_dismiss_import", { p_import: id }));
   },
   async refreshImports() {
     if (DEMO) return false;
     const before = S.imports.filter(busy).length;
-    const { data } = await sb.from("fundus_imports").select("*").gte("created_at", new Date(Date.now() - 864e5 * 2).toISOString()).order("created_at", { ascending: false });
+    await sbReady;
+    const { data, error } = await sb.from("fundus_imports").select("*").gte("created_at", new Date(Date.now() - 864e5 * 2).toISOString()).order("created_at", { ascending: false });
+    if (error) throw error;
     S.imports = data || [];
     const now = S.imports.filter(busy).length;
     return now !== before;
@@ -246,7 +291,8 @@ const api = {
       res = body.kcal || {};
     }
     for (const [id, k] of Object.entries(res)) { const x = S.recipes.find((y) => y.id === id); if (x) x.kcal = k; }
-    if (DEMO) demoSave();
+    W.count++;
+    DEMO ? demoSave() : cacheSave();
     return Object.keys(res).length;
   },
   async send(blobs, note) {
@@ -269,6 +315,11 @@ const api = {
 };
 
 // ---------------- Hilfen ----------------
+// Nur neu zeichnen, wenn sich wirklich etwas geändert hat (kein Flackern, Eingaben bleiben stehen)
+function setHTML(el, html) {
+  if (el._html === html) return false;
+  el.innerHTML = html; el._html = html; return true;
+}
 function toast(text, ms = 2600) {
   const t = $("#toast"); t.textContent = text; t.hidden = false;
   clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), ms);
@@ -278,7 +329,6 @@ function avgStars(id) {
   return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0;
 }
 const isFav = (r) => r.favorite || avgStars(r.id) >= 4.5;
-const starText = (a) => (a ? "★ " + a.toFixed(1).replace(".", ",") : "");
 const minutesText = (m) => (!m ? "" : m < 60 ? `${m} Min` : `${Math.floor(m / 60)} Std ${m % 60 ? (m % 60) + " Min" : ""}`.trim());
 const dozenCount = (r) => DOZEN.filter(([k]) => (r.daily_dozen?.[k] || 0) > 0).length;
 
@@ -340,9 +390,9 @@ function render() {
 function renderFundus() {
   const all = S.recipes.filter((r) => r.status === "fundus");
   const cats = CATEGORIES.filter((c) => all.some((r) => r.category === c));
-  $("#cat-chips").innerHTML = ["Alle", ...cats].map((c) => `<button class="chip ${S.cat === c ? "on" : ""}" data-cat="${esc(c)}">${esc(c)}</button>`).join("");
+  setHTML($("#cat-chips"), ["Alle", ...cats].map((c) => `<button class="chip ${S.cat === c ? "on" : ""}" aria-pressed="${S.cat === c}" data-cat="${esc(c)}">${esc(c)}</button>`).join(""));
   const F = [["fav", "♥ Lieblinge"], ["tm", "Thermomix"], ["quick", "bis 30 Min"], ["green", "Grüne Ampel"], ["new", "Noch nicht bewertet"]];
-  $("#filter-chips").innerHTML = F.map(([k, l]) => `<button class="chip ${S.filters.has(k) ? "on" : ""}" data-f="${k}">${l}</button>`).join("");
+  setHTML($("#filter-chips"), F.map(([k, l]) => `<button class="chip ${S.filters.has(k) ? "on" : ""}" aria-pressed="${S.filters.has(k)}" data-f="${k}">${l}</button>`).join(""));
   const q = S.q.toLowerCase().trim();
   const list = all.filter((r) => {
     if (S.cat !== "Alle" && r.category !== S.cat) return false;
@@ -356,14 +406,17 @@ function renderFundus() {
     return q.split(/\s+/).every((w) => hay.includes(w));
   });
   $("#count").textContent = `${list.length} von ${all.length} Rezepten`;
-  $("#list").innerHTML = list.length ? list.map((r) => `
-    <button class="rc" data-open="${esc(r.id)}">
-      <div class="t"><h3>${isFav(r) ? '<span class="heart" aria-label="Familienliebling">♥</span> ' : ""}${esc(r.title)}</h3>
-        ${r.summary ? `<p class="sum">${esc(r.summary)}</p>` : ""}
-        <div class="meta"><span><span class="amp ${esc(r.ampel)}"></span>${esc(r.category || "")}</span>${r.minutes ? `<span>${minutesText(r.minutes)}</span>` : ""}${r.kcal ? `<span>${r.kcal} kcal</span>` : ""}${avgStars(r.id) ? `<span class="stars">${starText(avgStars(r.id))}</span>` : ""}${planned(r.id) ? `<span class="inplan">Diese Woche</span>` : ""}</div>
-      </div>
-    </button>`).join("")
-    : `<div class="empty"><h3>${all.length ? "Nichts gefunden" : "Noch keine Rezepte"}</h3><p>${all.length ? "Probiere einen anderen Suchbegriff oder Filter." : "Schick deine ersten Screenshots über „Hinzufügen“ oder den iPhone-Kurzbefehl."}</p></div>`;
+  setHTML($("#list"), list.length ? list.map((r) => {
+    const st = avgStars(r.id), facts = [r.minutes >= 60 && r.minutes % 60 ? `${Math.floor(r.minutes / 60)}:${String(r.minutes % 60).padStart(2, "0")} Std` : minutesText(r.minutes), r.kcal ? `${r.kcal} kcal` : ""].filter(Boolean).join(" · ");
+    return `<button class="rc" data-open="${esc(r.id)}">
+      <span class="eye"><span class="amp ${esc(r.ampel)}" role="img" aria-label="${esc(AMPEL[r.ampel] || "")}"></span><span class="cat">${esc(r.category || "")}</span>${isFav(r) ? '<span class="heart" role="img" aria-label="Familienliebling">♥</span>' : ""}</span>
+      <h3>${esc(r.title)}</h3>
+      ${r.summary ? `<p class="sum">${esc(r.summary)}</p>` : ""}
+      ${planned(r.id) ? `<span class="inplan">Diese Woche</span>` : ""}
+      <span class="foot"><span>${facts}</span>${st ? `<span class="stars"><i aria-hidden="true">★</i> ${st.toFixed(1).replace(".", ",")}</span>` : ""}</span>
+    </button>`;
+  }).join("")
+    : `<div class="empty"><h3>${all.length ? "Nichts gefunden" : "Noch keine Rezepte"}</h3><p>${all.length ? "Probiere einen anderen Suchbegriff oder Filter." : "Schick deine ersten Screenshots über „Hinzufügen“ oder den iPhone-Kurzbefehl."}</p></div>`);
 }
 
 function renderInbox(inbox) {
@@ -373,7 +426,7 @@ function renderInbox(inbox) {
     : x.status === "laeuft"
       ? `<div class="imp"><span class="spin"></span><span>${x.image_count === 1 ? "1 Bild" : x.image_count + " Bilder"} werden gelesen …</span></div>`
       : `<div class="imp err"><span>⚠︎</span><span class="m">${esc(x.message || "Import fehlgeschlagen.")}</span><button class="impx" data-impx="${esc(x.id)}" aria-label="Meldung entfernen">✕</button></div>`).join("");
-  $("#inbox").innerHTML = inbox.length ? inbox.map((r) => {
+  const changed = setHTML($("#inbox"), inbox.length ? inbox.map((r) => {
     const dup = r.duplicate_of && S.recipes.find((x) => x.id === r.duplicate_of);
     return `<div class="swipe" data-id="${esc(r.id)}">
       <div class="under"><span class="l">Verwerfen</span><span class="r">Übernehmen</span></div>
@@ -385,8 +438,8 @@ function renderInbox(inbox) {
         </div>
         <div class="acts"><button class="btn small warn" data-act="drop">Verwerfen</button><button class="btn small" data-act="keep">Übernehmen</button></div>
       </div></div>`;
-  }).join("") : (S.imports.some(busy) ? "" : `<div class="empty"><h3>Eingang ist leer</h3><p>Neue Rezepte aus Screenshots erscheinen hier zur Kontrolle.</p></div>`);
-  $$("#inbox .swipe").forEach(bindSwipe);
+  }).join("") : (S.imports.some(busy) ? "" : `<div class="empty"><h3>Eingang ist leer</h3><p>Neue Rezepte aus Screenshots erscheinen hier zur Kontrolle.</p></div>`));
+  if (changed) $$("#inbox .swipe").forEach(bindSwipe);
 }
 
 function bindSwipe(wrap) {
@@ -405,12 +458,9 @@ function bindSwipe(wrap) {
   };
   card.addEventListener("pointerup", end); card.addEventListener("pointercancel", end);
 }
-async function decide(id, keep) {
-  try {
-    if (keep) { await api.update(id, { status: "fundus" }); toast("In den Fundus übernommen"); }
-    else { await api.remove(id); toast("Verworfen"); }
-  } catch (e) { toast("Fehler: " + e.message); }
-  render();
+function decide(id, keep) {
+  return safe(() => (keep ? api.update(id, { status: "fundus" }) : api.remove(id)),
+    () => { toast(keep ? "In den Fundus übernommen" : "Verworfen"); render(); });
 }
 
 function renderNew() {
@@ -553,7 +603,7 @@ function shoppingList() {
 function renderWeek() {
   const open = S.plan.filter((e) => !e.done).length;
   const list = shoppingList(), todo = list.filter((x) => !x.checked).length;
-  $("#week-seg").innerHTML = `<button data-wt="plan" class="${S.weekTab === "plan" ? "on" : ""}">Wochenplan${open ? ` <small>${open}</small>` : ""}</button><button data-wt="liste" class="${S.weekTab === "liste" ? "on" : ""}">Einkaufsliste${todo ? ` <small>${todo}</small>` : ""}</button>`;
+  setHTML($("#week-seg"), `<button data-wt="plan" class="${S.weekTab === "plan" ? "on" : ""}">Wochenplan${open ? ` <small>${open}</small>` : ""}</button><button data-wt="liste" class="${S.weekTab === "liste" ? "on" : ""}">Einkaufsliste${todo ? ` <small>${todo}</small>` : ""}</button>`);
   S.weekTab === "plan" ? renderPlan() : renderShop(list);
 }
 
@@ -561,11 +611,11 @@ function renderPlan() {
   const el = $("#week");
   const rows = S.plan.map((e) => ({ e, r: S.recipes.find((x) => x.id === e.recipe_id) })).filter((x) => x.r);
   if (!rows.length) {
-    el.innerHTML = `<div class="empty"><h3>Noch nichts geplant</h3><p>Such im Fundus ein Rezept, öffne es und tippe auf „Zum Wochenplan“.</p><button class="btn" data-v="fundus">Rezept suchen</button></div>`;
+    setHTML(el, `<div class="empty"><h3>Noch nichts geplant</h3><p>Such im Fundus ein Rezept, öffne es und tippe auf „Zum Wochenplan“.</p><button class="btn" data-v="fundus">Rezept suchen</button></div>`);
     return;
   }
   const groups = [...DAYS.map((d, i) => [d, i + 1]), ["Noch ohne Tag", null]];
-  el.innerHTML = groups.map(([label, day]) => {
+  setHTML(el, groups.map(([label, day]) => {
     const g = rows.filter((x) => (x.e.day ?? null) === day);
     if (!g.length) return "";
     return `<h3 class="wday">${label}</h3>` + g.map(({ e, r }) => `
@@ -579,7 +629,7 @@ function renderPlan() {
         </div>
       </div>`).join("");
   }).join("") + `<p class="hint">Portionen bestimmen die Mengen auf der Einkaufsliste. Gekochte Gerichte zählen dort nicht mehr mit.</p>
-    <div class="d-acts"><button class="btn warn" data-wclear>Woche neu beginnen</button></div>`;
+    <div class="d-acts"><button class="btn warn" data-wclear>Woche neu beginnen</button></div>`);
 }
 
 function renderShop(list) {
@@ -588,13 +638,13 @@ function renderShop(list) {
   const li = (x) => `<li class="${x.checked ? "ok" : ""}"><button class="chk" data-sk="${esc(x.key)}" aria-pressed="${x.checked}" aria-label="${esc(x.name)} abhaken"></button>
     <span class="si"><b>${esc(x.name)}</b>${x.qty ? ` <span class="q">${esc(x.qty)}</span>` : ""}<small>${esc(x.from)}</small></span>
     ${x.manual ? `<button class="btn small warn x" data-srm="${esc(x.key)}" aria-label="${esc(x.name)} löschen">✕</button>` : ""}</li>`;
-  el.innerHTML = `
+  setHTML(el, `
     <form id="shop-add" class="shop-add"><input id="shop-new" placeholder="Eintrag ergänzen, z. B. Hafermilch" autocomplete="off"><button class="btn" type="submit">Dazu</button></form>
     ${list.length ? "" : `<div class="empty"><h3>Liste ist leer</h3><p>Die Zutaten der geplanten Gerichte erscheinen hier automatisch.</p></div>`}
     ${AISLES.map(([k, label]) => { const g = todo.filter((x) => x.aisle === k); return g.length ? `<h3 class="wday">${esc(label)}</h3><ul class="shop">${g.map(li).join("")}</ul>` : ""; }).join("")}
     ${done.length ? `<h3 class="wday">Erledigt (${done.length})</h3><ul class="shop">${done.map(li).join("")}</ul>` : ""}
     ${list.length ? `<div class="d-acts"><button class="btn" data-share>Liste teilen</button>${done.length ? `<button class="btn alt" data-sreset>Häkchen zurücksetzen</button>` : ""}</div>
-    <p class="hint">„Liste teilen“ schickt die offenen Einträge z. B. in Erinnerungen oder Nachrichten.</p>` : ""}`;
+    <p class="hint">„Liste teilen“ schickt die offenen Einträge z. B. in Erinnerungen oder Nachrichten.</p>` : ""}`);
 }
 
 async function shareList() {
@@ -652,10 +702,13 @@ function renderDetail() {
         <div class="dz">${DOZEN.map(([k, l, max]) => { const n = Math.min(r.daily_dozen?.[k] || 0, max); return `<div><i>${Array.from({ length: max }, (_, j) => `<u class="${j < n ? "f" : ""}"></u>`).join("")}</i>${l}</div>`; }).join("")}</div>
         ${r.health_tip ? `<div class="tip"><b>Tipp:</b> ${esc(r.health_tip)}</div>` : ""}
       </div>` : ""}
+      <div class="cook"><div>
       <h3 class="sec">Zutaten</h3>
       <ul class="ing">${(r.ingredients || []).map((i) => `<li><span class="q">${esc([scaleAmount(i.amount, f), i.unit].filter(Boolean).join(" "))}</span><span class="n">${esc(i.name)}${i.note ? ` <small>${esc(i.note)}</small>` : ""}</span></li>`).join("")}</ul>
+      </div><div>
       <h3 class="sec">Zubereitung</h3>
       <ol class="steps">${(r.steps || []).map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
+      </div></div>
       ${r.notes ? `<h3 class="sec">Unsere Notizen</h3><p>${esc(r.notes)}</p>` : ""}
       <h3 class="sec">Deine Bewertung</h3>
       <div class="rate">${[1, 2, 3, 4, 5].map((n) => `<button data-star="${n}" class="${n <= mine ? "on" : ""}" aria-label="${n} Sterne">★</button>`).join("")}</div>
@@ -727,7 +780,7 @@ async function sendFiles() {
     const r = await api.send(S.files.map((f) => f.blob), $("#note").value.trim());
     S.files.forEach((f) => URL.revokeObjectURL(f.url)); S.files = []; $("#note").value = "";
     msg.textContent = r.meldung + " Claude liest die Bilder jetzt, das dauert etwa eine Minute.";
-    await api.refreshImports(); render(); poll();
+    await api.refreshImports().catch(() => {}); render(); watch();
   } catch (e) { msg.className = "msg err"; msg.textContent = e.message; btn.disabled = false; }
 }
 
@@ -739,18 +792,20 @@ document.addEventListener("scroll", (e) => {
 }, { passive: true, capture: true });
 
 // Solange Importe laufen, alle 5 Sekunden nachsehen
-async function poll() {
+function watch() {
   clearTimeout(poll.t);
-  if (DEMO || !S.me) return;
+  if (!DEMO && S.me && S.imports.some(busy)) poll.t = setTimeout(poll, 5000);
+}
+async function poll() {
   const changed = await api.refreshImports().catch(() => false);
   if (changed) { await api.load().catch(() => {}); if (S.recipes.some((r) => r.status === "eingang")) toast("Neue Rezepte im Eingang"); }
-  render();
-  if (S.imports.some(busy)) poll.t = setTimeout(poll, 5000);
+  render(); watch();
 }
 
 // ---------------- Ereignisse ----------------
 document.addEventListener("click", async (e) => {
   const t = e.target.closest("button,[data-open]"); if (!t) return;
+  if (!t.isConnected) return;
   if (t.dataset.v) { if (t.hasAttribute("data-close")) closeRecipe(); return show(t.dataset.v); }
   if (t.dataset.impx) return safe(() => api.dismissImport(t.dataset.impx), render);
   // Tägliches Dutzend
@@ -777,7 +832,7 @@ document.addEventListener("click", async (e) => {
   }
   if (t.dataset.sk) { const k = t.dataset.sk; return safe(() => api.shopSet(k, { checked: !S.shop[k]?.checked }), renderWeek); }
   if (t.dataset.srm) return safe(() => api.shopRemove(t.dataset.srm), renderWeek);
-  if (t.hasAttribute("data-sreset")) return safe(async () => { for (const x of shoppingList().filter((i) => i.checked)) await api.shopSet(x.key, { checked: false }); }, renderWeek);
+  if (t.hasAttribute("data-sreset")) return safe(() => Promise.all(shoppingList().filter((i) => i.checked).map((x) => api.shopSet(x.key, { checked: false }))), renderWeek);
   if (t.hasAttribute("data-share")) return shareList();
   if (t.dataset.cat) { S.cat = t.dataset.cat; return renderFundus(); }
   if (t.dataset.f) { S.filters.has(t.dataset.f) ? S.filters.delete(t.dataset.f) : S.filters.add(t.dataset.f); return renderFundus(); }
@@ -802,28 +857,36 @@ document.addEventListener("click", async (e) => {
   if (t.hasAttribute("data-cancel")) { D.edit = false; return renderDetail(); }
   if (t.hasAttribute("data-save")) return saveEdit();
   if (t.dataset.p) { D.portions = Math.max(1, Math.min(24, D.portions + +t.dataset.p)); return renderDetail(); }
-  if (t.dataset.star) { try { await api.rate(D.id, +t.dataset.star); } catch (err) { toast("Fehler: " + err.message); } return renderDetail(); }
+  if (t.dataset.star) return safe(() => api.rate(D.id, +t.dataset.star), renderDetail);
   if (t.hasAttribute("data-kcal1")) {
     t.disabled = true; t.textContent = "rechne …";
     try { await api.kcal([D.id]); } catch (err) { toast("Fehler: " + err.message, 5000); }
     return renderDetail();
   }
-  if (t.hasAttribute("data-fav")) { try { await api.update(D.id, { favorite: !r.favorite }); } catch (err) { toast("Fehler: " + err.message); } return renderDetail(); }
+  if (t.hasAttribute("data-fav")) return safe(() => api.update(D.id, { favorite: !r.favorite }), renderDetail);
   if (t.hasAttribute("data-plan")) {
     const p = planned(D.id);
     return safe(() => (p ? api.planRemove(p.id) : api.planAdd(D.id, D.portions)), () => { toast(p ? "Aus dem Wochenplan genommen" : "Zum Wochenplan hinzugefügt"); renderDetail(); });
   }
-  if (t.hasAttribute("data-keep")) { await decide(D.id, true); return closeRecipe(); }
-  if (t.hasAttribute("data-drop")) { await decide(D.id, false); return closeRecipe(); }
+  if (t.hasAttribute("data-keep")) { decide(D.id, true); return closeRecipe(); }
+  if (t.hasAttribute("data-drop")) { decide(D.id, false); return closeRecipe(); }
   if (t.hasAttribute("data-del")) {
-    if (t.dataset.sure) { await api.remove(D.id); toast("Rezept gelöscht"); return closeRecipe(); }
+    if (t.dataset.sure) { const id = D.id; return safe(() => api.remove(id), () => { toast("Rezept gelöscht"); closeRecipe(); }); }
     t.dataset.sure = "1"; t.textContent = "Wirklich löschen? Nochmals tippen";
   }
 });
-// Fehler beim Speichern freundlich melden
+// Sofort anzeigen, im Hintergrund speichern. Klappt das Speichern nicht: melden und echten Stand laden.
 async function safe(job, after) {
-  try { await job(); } catch (err) { toast("Fehler: " + (err.message || err)); }
+  const p = job();
   after && after();
+  try { await p; }
+  catch (err) {
+    toast("Nicht gespeichert: " + (err.message || err), 5000);
+    await api.load().catch(() => {});
+    $("#inbox")._html = null;
+    render();
+    if (!$("#detail").hidden && !D.edit) renderDetail();
+  }
 }
 document.addEventListener("change", (e) => {
   const d = e.target.closest("[data-day]");
@@ -845,27 +908,45 @@ const drop = $("#drop");
 drop.addEventListener("drop", (e) => addFiles(e.dataTransfer.files));
 document.addEventListener("paste", (e) => { if (S.view === "neu" && e.clipboardData?.files?.length) addFiles(e.clipboardData.files); });
 document.addEventListener("visibilitychange", async () => {
-  if (document.visibilityState === "visible" && S.me && !DEMO) { await api.load().catch(() => {}); render(); poll(); }
+  if (document.visibilityState === "visible" && S.me && !DEMO) { await api.load().catch(() => {}); render(); watch(); }
 });
-$("#logout").addEventListener("click", async () => { if (DEMO) { try { localStorage.removeItem(DEMO_KEY); } catch {} location.reload(); return; } await sb.auth.signOut(); location.reload(); });
+$("#logout").addEventListener("click", async () => { if (DEMO) { try { localStorage.removeItem(DEMO_KEY); } catch {} location.reload(); return; } cacheClear(); S.me = null; await sbReady.catch(() => {}); await sb?.auth.signOut(); cacheClear(); location.reload(); });
 
 // ---------------- Start ----------------
-async function startApp() {
-  $("#login").hidden = true; $("#app").hidden = false; $("#demo-badge").hidden = !DEMO;
+function reveal() { $("#login").hidden = true; $("#app").hidden = false; $("#demo-badge").hidden = !DEMO; }
+function showLogin(msg = "") {
+  $("#app").hidden = true; $("#login").hidden = false;
+  $("#login-msg").className = "msg err"; $("#login-msg").textContent = msg;
+}
+function skeleton() { reveal(); $("#list")._html = null; $("#list").innerHTML = '<div class="rc skel" aria-hidden="true"><i></i><i></i><i></i></div>'.repeat(6); }
+const OFFLINE = "Keine Verbindung. Du siehst den zuletzt geladenen Stand.";
+
+async function startApp(cached = false) {
+  if (!cached && !DEMO) skeleton();
   try { await api.load(); }
-  catch (e) { $("#app").hidden = true; $("#login").hidden = false; $("#login-msg").className = "msg err"; $("#login-msg").textContent = e.message; return; }
-  show("fundus"); poll();
+  catch (e) {
+    if (cached && !e.noMember) { toast(OFFLINE, 4000); return watch(); }
+    cacheClear(); S.me = null; return showLogin(e.message);
+  }
+  reveal();
+  cached ? render() : show("fundus");
+  watch();
 }
 async function boot() {
   if (DEMO) return startApp();
-  sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true } });
+  // Bereits angemeldet? Dann sofort den gespeicherten Stand zeigen und im Hintergrund auffrischen.
+  const uid = storedUid(), cached = !!uid && cacheLoad(uid);
+  if (cached) { reveal(); show("fundus"); } else if (uid) skeleton();
+  try { await sbReady; } catch (e) { return cached ? toast(OFFLINE, 4000) : showLogin(e.message); }
   const { data } = await sb.auth.getSession();
-  if (data.session) return startApp();
-  $("#login").hidden = false;
+  if (data.session) return startApp(cached);
+  if (cached && storedUid()) return toast(OFFLINE, 4000);
+  cacheClear(); S.me = null; showLogin();
 }
 $("#login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const msg = $("#login-msg"); msg.className = "msg"; msg.textContent = "Anmelden …";
+  try { await sbReady; } catch (err) { msg.className = "msg err"; msg.textContent = err.message; return; }
   const { error } = await sb.auth.signInWithPassword({ email: $("#login-email").value.trim(), password: $("#login-pw").value });
   if (error) { msg.className = "msg err"; msg.textContent = "Anmeldung fehlgeschlagen. E-Mail oder Passwort prüfen."; return; }
   msg.textContent = ""; startApp();
@@ -879,9 +960,15 @@ async function checkVersion() {
     if (v > APP_VERSION && !$(".update-bar")) {
       const bar = document.createElement("div"); bar.className = "update-bar";
       bar.innerHTML = `<span>Neue Version verfügbar</span><button class="btn small">Aktualisieren</button>`;
-      bar.querySelector("button").onclick = () => location.reload();
+      bar.querySelector("button").onclick = async (ev) => {
+        ev.target.disabled = true; ev.target.textContent = "Lädt …";
+        const sw = navigator.serviceWorker?.controller;
+        if (sw) await new Promise((ok) => { const c = new MessageChannel(); c.port1.onmessage = ok; sw.postMessage("refresh", [c.port2]); setTimeout(ok, 8000); });
+        location.reload();
+      };
       document.body.append(bar);
     }
   } catch {}
 }
 boot(); checkVersion();
+if (!DEMO && "serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
