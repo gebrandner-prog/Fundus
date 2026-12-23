@@ -122,3 +122,8 @@ gemeinsam hochzählen. Die App zeigt dann „Neue Version verfügbar“.
 ## 10. Kalorien pro Portion (v15)
 
 Im SQL Editor `supabase/kalorien.sql` ausführen, danach die Funktion `fundus-import` neu veröffentlichen. Bestehende Rezepte unter „Mehr → Kalorien pro Portion“ nachrechnen lassen.
+
+
+## 11. Cholesterin-Wirkung (v18)
+
+Im SQL Editor `supabase/cholesterin.sql` ausführen, danach die Funktion `fundus-import` neu veröffentlichen (Reihenfolge wichtig: erst SQL, dann Funktion). Bestehende Rezepte unter „Mehr → Kalorien und Cholesterin“ berechnen lassen.

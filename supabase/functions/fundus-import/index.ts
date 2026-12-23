@@ -17,9 +17,10 @@
 //    Anmeldung: Kopfzeile  x-fundus-token: <Import-Schlüssel>
 //           oder Kopfzeile Authorization: Bearer <Login der App>
 //
-//  Kalorien nachrechnen (nur angemeldete App):
+//  Kalorien und Cholesterin-Wirkung nachrechnen (nur angemeldete App):
 //    Body JSON {"action":"kcal","ids":[…]}  → schätzt kcal pro Portion
-//    aus Zutaten und Portionen und speichert sie in recipes.kcal.
+//    und die Cholesterin-Wirkung aus den Zutaten. Gespeichert werden nur
+//    fehlende Werte (recipes.kcal, recipes.chol, recipes.chol_note).
 //
 //  Geheimnis, das im Dashboard gesetzt werden muss:
 //    ANTHROPIC_API_KEY   (Edge Functions → Secrets)
@@ -107,6 +108,8 @@ const CATEGORIES = ["Frühstück", "Hauptgericht", "Suppe", "Salat", "Bowl", "Be
 const TAGS = ["schnell", "vegan", "vegetarisch", "glutenfrei", "Vorkochen", "Ofen", "One-Pot", "für Kinder", "für Gäste"];
 const DOZEN = ["bohnen", "beeren", "obst", "kreuzbluetler", "blattgruen", "gemuese", "leinsamen", "nuesse", "gewuerze", "vollkorn"];
 
+const CHOL = ["senkend", "neutral", "erhoehend"];
+
 const str = { type: "string" };
 const int = { type: "integer" };
 const SCHEMA = {
@@ -121,7 +124,7 @@ const SCHEMA = {
         type: "object",
         additionalProperties: false,
         required: ["image_indices", "title", "summary", "category", "tags", "minutes", "servings", "ingredients", "steps",
-          "thermomix", "kcal", "ampel", "daily_dozen", "health_note", "health_tip", "source_account", "flags", "duplicate_of"],
+          "thermomix", "kcal", "ampel", "daily_dozen", "health_note", "health_tip", "chol", "chol_note", "source_account", "flags", "duplicate_of"],
         properties: {
           image_indices: { type: "array", items: int },
           title: str,
@@ -151,6 +154,8 @@ const SCHEMA = {
           },
           health_note: str,
           health_tip: str,
+          chol: { type: "string", enum: CHOL },
+          chol_note: str,
           source_account: str,
           flags: { type: "array", items: str },
           duplicate_of: str,
@@ -161,6 +166,12 @@ const SCHEMA = {
 };
 
 const KCAL_RULES = `- kcal: Schätze die Kilokalorien für EINE Portion (Summe aller Zutaten geteilt durch servings). Nimm übliche Nährwerttabellen (z. B. 100 g rote Linsen roh ≈ 340 kcal, 1 EL Öl ≈ 120 kcal, 1 Dose Kichererbsen abgetropft ≈ 300 kcal). Wasser, Salz und Gewürze zählen nicht. „Öl zum Braten“ ohne Menge ≈ 1 EL für das ganze Rezept, „nach Geschmack“ nur eine kleine Menge. Runde auf 10.`;
+
+const CHOL_RULES = `- chol: Wie wirkt das Gericht, regelmäßig gegessen, voraussichtlich auf den LDL-Cholesterinspiegel? Beurteile das ganze Gericht nach den Mengen pro Portion, nicht einzelne Zutaten.
+  "senkend" = deutliche Mengen cholesterinsenkender Zutaten (Hülsenfrüchte, Hafer, Gerste, Leinsamen, Nüsse, Soja, viel Gemüse und Obst mit löslichen Ballaststoffen) und wenig gesättigtes Fett.
+  "erhoehend" = deutliche Mengen gesättigter Fette oder Transfette (Butter, Schlagobers, Käse, fettes Fleisch, Wurst, Speck, Kokosfett, Vollfett-Kokosmilch, Palmfett, Blätterteig) oder viel Eigelb.
+  "neutral" = weder noch, oder beides hebt sich ungefähr auf. Im Zweifel "neutral".
+- chol_note: ein kurzer Satz (höchstens 15 Wörter), der die ausschlaggebenden Zutaten nennt. Sachlich, keine medizinischen Versprechen, keine Zahlen zur Senkung.`;
 
 const SYSTEM = `Du bist die Rezept-Werkstatt einer Familien-App namens Fundus. Du bekommst Screenshots, meist aus Instagram, Rezept-Webseiten oder Kochbüchern, und machst daraus saubere deutsche Rezepte.
 
@@ -181,6 +192,7 @@ Gesundheit nach Dr. Michael Greger (nutritionfacts.org, „How Not to Die“):
 - health_note: ein freundlicher Satz, warum das Gericht so eingestuft ist.
 - health_tip: ein konkreter, leicht umsetzbarer Tausch oder Zusatz, der das Gericht gesünder macht (z. B. Sahne durch Cashewcreme ersetzen, 1 EL Leinsamen darüberstreuen). Keine Belehrung, keine medizinischen Versprechen.
 - summary: ein appetitlicher Satz über das Gericht.
+${CHOL_RULES}
 ${KCAL_RULES}`;
 
 // ---------- Hintergrundarbeit: Claude fragen, Rezepte speichern ----------
@@ -234,6 +246,8 @@ async function processImport(importId: string, userId: string, images: { b64: st
       daily_dozen: r.daily_dozen,
       health_note: r.health_note,
       health_tip: r.health_tip,
+      chol: r.chol,
+      chol_note: r.chol_note,
       source_account: r.source_account || null,
       source_url: /^https?:\/\//.test(note) ? note : null,
       ai_flags: r.flags,
@@ -286,7 +300,7 @@ async function collectAndProcess(importId: string, userId: string, note: string)
   }
 }
 
-// ---------- Kalorien für vorhandene Rezepte nachrechnen ----------
+// ---------- Kalorien und Cholesterin für vorhandene Rezepte nachrechnen ----------
 const KCAL_SCHEMA = {
   type: "object",
   additionalProperties: false,
@@ -297,18 +311,19 @@ const KCAL_SCHEMA = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["id", "kcal"],
-        properties: { id: { type: "string" }, kcal: { type: "integer" } },
+        required: ["id", "kcal", "chol", "chol_note"],
+        properties: { id: { type: "string" }, kcal: { type: "integer" }, chol: { type: "string", enum: CHOL }, chol_note: { type: "string" } },
       },
     },
   },
 };
 
-async function estimateKcal(ids: string[]): Promise<Record<string, number>> {
+type Chol = { chol: string; chol_note: string };
+async function estimateValues(ids: string[]): Promise<{ kcal: Record<string, number>; chol: Record<string, Chol> }> {
   const db = await dbClient();
-  const { data, error } = await db.from("recipes").select("id,title,servings,ingredients").in("id", ids);
+  const { data, error } = await db.from("recipes").select("id,title,servings,ingredients,kcal,chol").in("id", ids);
   if (error) throw new Error("Datenbank: " + error.message);
-  if (!data?.length) return {};
+  if (!data?.length) return { kcal: {}, chol: {} };
   // deno-lint-ignore no-explicit-any
   const list = data.map((r: any) => {
     const ing = (r.ingredients || []).map((i: any) => [i.amount, i.unit, i.name, i.note ? `(${i.note})` : ""].filter(Boolean).join(" ")).join("; ");
@@ -316,23 +331,30 @@ async function estimateKcal(ids: string[]): Promise<Record<string, number>> {
   }).join("\n\n");
   const response = await (await claudeClient()).beta.messages.create({
     model: MODEL,
-    max_tokens: 4000,
+    max_tokens: 8000,
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
-    system: `Du schätzt für eine Familien-Rezept-App die Kalorien pro Portion. Gib für jedes Rezept seine id und kcal zurück.\n${KCAL_RULES}`,
+    system: `Du schätzt für eine Familien-Rezept-App die Kalorien pro Portion und die Wirkung auf den Cholesterinspiegel. Gib für jedes Rezept seine id, kcal, chol und chol_note zurück.\n${KCAL_RULES}\n${CHOL_RULES}`,
     output_config: { effort: "low", format: { type: "json_schema", schema: KCAL_SCHEMA } },
     messages: [{ role: "user", content: list }],
   } as Anthropic.Beta.MessageCreateParamsNonStreaming);
   if (response.stop_reason === "refusal") throw new Error("Claude hat die Anfrage abgelehnt.");
+  if (response.stop_reason === "max_tokens") throw new Error("Antwort zu lang – bitte noch einmal versuchen.");
   const text = response.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("");
-  const result = JSON.parse(text) as { items: { id: string; kcal: number }[] };
-  const known = new Set(data.map((r: { id: string }) => r.id));
-  const out: Record<string, number> = {};
+  const result = JSON.parse(text) as { items: ({ id: string; kcal: number } & Chol)[] };
+  // deno-lint-ignore no-explicit-any
+  const old = new Map<string, any>(data.map((r: any) => [r.id, r]));
+  const out: { kcal: Record<string, number>; chol: Record<string, Chol> } = { kcal: {}, chol: {} };
   for (const it of result.items) {
-    if (!known.has(it.id) || !(it.kcal > 0)) continue;
-    const { error: e2 } = await db.from("recipes").update({ kcal: it.kcal }).eq("id", it.id);
+    const r = old.get(it.id);
+    if (!r) continue;
+    // Vorhandene Werte bleiben stehen, nur Lücken werden gefüllt
+    const patch: Record<string, unknown> = {};
+    if (!r.kcal && it.kcal > 0) { patch.kcal = it.kcal; out.kcal[it.id] = it.kcal; }
+    if (!r.chol) { patch.chol = it.chol; patch.chol_note = it.chol_note; out.chol[it.id] = { chol: it.chol, chol_note: it.chol_note }; }
+    if (!Object.keys(patch).length) continue;
+    const { error: e2 } = await db.from("recipes").update(patch).eq("id", it.id);
     if (e2) throw new Error("Speichern fehlgeschlagen: " + e2.message);
-    out[it.id] = it.kcal;
   }
   return out;
 }
@@ -362,14 +384,13 @@ async function handle(req: Request): Promise<Response> {
   if (!who) return answer(401, { ok: false, meldung: "Unbekannter Import-Schlüssel oder nicht angemeldet." });
   const userId = who.userId;
 
-  // Kalorien nachrechnen: nur aus der App (Anmeldung), nicht per Kurzbefehl
+  // Kalorien und Cholesterin nachrechnen: nur aus der App (Anmeldung), nicht per Kurzbefehl
   if ((req.headers.get("content-type") ?? "").includes("application/json")) {
     if (who.viaShortcut) return answer(403, { ok: false, meldung: "Nur aus der App möglich." });
     const body = await req.json().catch(() => ({}));
     const ids = Array.isArray(body.ids) ? body.ids.filter((x: unknown) => typeof x === "string").slice(0, 15) : [];
     if (body.action !== "kcal" || !ids.length) return answer(400, { ok: false, meldung: "Unbekannte Anfrage." });
-    const kcal = await estimateKcal(ids);
-    return answer(200, { ok: true, kcal });
+    return answer(200, { ok: true, ...(await estimateValues(ids)) });
   }
 
   // Kostenbremse: Selbst ein fremder Schlüssel kann so nur begrenzt Claude-Kosten verursachen.

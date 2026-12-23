@@ -199,6 +199,11 @@ main{max-width:1100px;margin:0 auto;padding:4px 16px calc(var(--safe-b) + 110px)
 .dz i{display:flex;justify-content:center;gap:2px;height:14px;margin-bottom:4px}
 .dz i u{display:block;width:10px;height:14px;border-radius:3px;background:rgba(255,255,255,.3)}
 .dz i u.f{background:#fff}
+.chol{display:flex;align-items:center;gap:11px;width:100%;margin-top:14px;padding:10px 13px;border:0;border-radius:12px;background:rgba(0,0,0,.16);color:inherit;font:inherit;font-size:0.8824rem;line-height:1.35;text-align:left}
+.health.gelb .chol{background:rgba(255,255,255,.45)}
+button.chol{cursor:pointer;min-height:44px}
+.chol i{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:#fff;color:#1c1c1e;font-style:normal;font-weight:700;font-size:1rem}
+.chol b,.chol span{display:block}
 .tip{margin-top:14px;padding:11px 13px;border-radius:12px;background:rgba(255,255,255,.2);font-size:0.8824rem}
 .sec{margin:28px 4px 8px;font-size:1.2941rem}
 .ing{list-style:none;padding:0 0 0 16px;margin:0;background:var(--card);border-radius:12px}

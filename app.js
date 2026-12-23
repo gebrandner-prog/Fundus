@@ -6,7 +6,7 @@
 // ============================================================
 "use strict";
 
-const APP_VERSION = 17;
+const APP_VERSION = 18;
 const CFG = window.FUNDUS_CONFIG || {};
 const DEMO = /[?&]demo\b/.test(location.search) || !CFG.supabaseUrl || !CFG.supabaseAnonKey;
 const FN_URL = (CFG.supabaseUrl || "https://DEIN-PROJEKT.supabase.co") + "/functions/v1/fundus-import";
@@ -40,6 +40,7 @@ const DD_TOTAL = DD.reduce((a, x) => a + x[3], 0);
 const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 const AMPEL = { gruen: "Sehr gesund", gelb: "Mit Maß", rot: "Eher selten" };
+const CHOL = { senkend: ["↓", "Cholesterinsenkend"], neutral: ["→", "Cholesterinneutral"], erhoehend: ["↑", "Cholesterinerhöhend"] };
 const UNITS = ["g", "kg", "ml", "l", "EL", "TL", "Stück", "Stk", "Prise", "Prisen", "Bund", "Dose", "Dosen", "Zehe", "Zehen", "Handvoll", "Becher", "Pkg", "Packung", "Scheibe", "Scheiben", "cm"];
 
 let sb = null;
@@ -57,32 +58,32 @@ function demoSeed() {
   const now = Date.now();
   return {
     recipes: [
-      { ...base, id: "d1", kcal: 520, title: "Süßkartoffel-Linsen-Bowl mit Tahini", category: "Bowl", minutes: 35, servings: 4, ampel: "gruen", favorite: true,
+      { ...base, id: "d1", kcal: 520, chol: "senkend", chol_note: "Linsen, Kichererbsen und Tahini bringen lösliche Ballaststoffe und gute Fette.", title: "Süßkartoffel-Linsen-Bowl mit Tahini", category: "Bowl", minutes: 35, servings: 4, ampel: "gruen", favorite: true,
         summary: "Ofensüßkartoffel, Belugalinsen und Grünkohl mit cremigem Zitronen-Tahini.", tags: ["vegan", "Vorkochen"],
         ingredients: ing("200|g|Belugalinsen;2|Stück|Süßkartoffeln;150|g|Grünkohl;1|Dose|Kichererbsen|abgetropft;3|EL|Tahini;1|Stück|Zitrone|Saft;½|Stück|Granatapfel;1|TL|Kurkuma"),
         steps: ["Ofen auf 200 °C vorheizen. Süßkartoffeln würfeln, mit Kurkuma würzen und 25 Minuten rösten.", "Linsen in der doppelten Menge Wasser 20 Minuten weich kochen.", "Grünkohl fein schneiden und mit etwas Zitronensaft weich massieren.", "Tahini mit Zitronensaft und 4 EL Wasser glatt rühren.", "Alles in Schalen anrichten, mit Granatapfelkernen bestreuen."],
         daily_dozen: { bohnen: 2, beeren: 0, obst: 1, kreuzbluetler: 1, blattgruen: 1, gemuese: 1, leinsamen: 0, nuesse: 1, gewuerze: 1, vollkorn: 0 },
         health_note: "Fast nur unverarbeitete Pflanzen, viele Ballaststoffe und reichlich Hülsenfrüchte.", health_tip: "1 EL gemahlene Leinsamen über die Bowl streuen.",
         source_account: "@greenkitchenstories", created_at: new Date(now - 864e5 * 9).toISOString() },
-      { ...base, id: "d2", kcal: 380, title: "Rotes Linsen-Dal", category: "Hauptgericht", minutes: 25, servings: 4, ampel: "gruen", thermomix: true, tags: ["vegan", "schnell", "One-Pot"],
+      { ...base, id: "d2", kcal: 380, chol: "neutral", chol_note: "Linsen wirken günstig, die Kokosmilch bringt etwas gesättigtes Fett.", title: "Rotes Linsen-Dal", category: "Hauptgericht", minutes: 25, servings: 4, ampel: "gruen", thermomix: true, tags: ["vegan", "schnell", "One-Pot"],
         summary: "Wärmendes Dal mit Kokos, Ingwer und Spinat.", ingredients: ing("250|g|rote Linsen;1|Dose|Paradeiser|gehackt;200|ml|Kokosmilch|light;100|g|Blattspinat;1|Stück|Zwiebel;2|Zehen|Knoblauch;1|TL|Kurkuma;1|TL|Garam Masala"),
         steps: ["Zwiebel, Knoblauch und Ingwer im Thermomix 5 Sek./Stufe 5 zerkleinern.", "Gewürze zugeben, 2 Min./100 °C/Stufe 1 dünsten.", "Linsen, Paradeiser, Kokosmilch und 400 ml Wasser zugeben, 18 Min./100 °C/Linkslauf/Stufe 1 garen.", "Spinat unterheben, abschmecken."],
         daily_dozen: { bohnen: 2, beeren: 0, obst: 0, kreuzbluetler: 0, blattgruen: 1, gemuese: 1, leinsamen: 0, nuesse: 0, gewuerze: 1, vollkorn: 0 },
         health_note: "Hülsenfrüchte und Gewürze im Mittelpunkt, Kokosmilch in kleiner Menge.", health_tip: "Mit Naturreis statt weißem Reis servieren.",
         source_account: "Cookidoo", created_at: new Date(now - 864e5 * 6).toISOString() },
-      { ...base, id: "d3", kcal: 340, title: "Overnight Oats mit Beeren", category: "Frühstück", minutes: 5, servings: 2, ampel: "gruen", tags: ["schnell", "vegan", "für Kinder"],
+      { ...base, id: "d3", kcal: 340, chol: "senkend", chol_note: "Hafer, Leinsamen und Walnüsse gelten als besonders günstig.", title: "Overnight Oats mit Beeren", category: "Frühstück", minutes: 5, servings: 2, ampel: "gruen", tags: ["schnell", "vegan", "für Kinder"],
         summary: "Haferflocken über Nacht eingeweicht, mit Beeren und Walnüssen.", ingredients: ing("100|g|Haferflocken|Vollkorn;300|ml|Hafermilch;200|g|Heidelbeeren|TK geht auch;2|EL|Leinsamen|gemahlen;30|g|Walnüsse;1|Prise|Zimt"),
         steps: ["Haferflocken, Leinsamen, Zimt und Hafermilch verrühren und über Nacht kühl stellen.", "Morgens mit Beeren und gehackten Walnüssen servieren."],
         daily_dozen: { bohnen: 0, beeren: 2, obst: 0, kreuzbluetler: 0, blattgruen: 0, gemuese: 0, leinsamen: 1, nuesse: 1, gewuerze: 1, vollkorn: 2 },
         health_note: "Ein Daily-Dozen-Frühstück: Vollkorn, Beeren, Leinsamen und Nüsse.", health_tip: "Eine geriebene Karotte unterrühren macht daraus Carrot-Cake-Oats.",
         source_account: "@nutritionfacts.org", created_at: new Date(now - 864e5 * 3).toISOString() },
-      { ...base, id: "d4", kcal: 290, title: "Focaccia mit Oliven", category: "Brot & Gebäck", minutes: 150, servings: 8, ampel: "gelb", thermomix: true, tags: ["für Gäste", "Ofen"],
+      { ...base, id: "d4", kcal: 290, chol: "neutral", chol_note: "Olivenöl statt Butter, aber kaum Ballaststoffe.", title: "Focaccia mit Oliven", category: "Brot & Gebäck", minutes: 150, servings: 8, ampel: "gelb", thermomix: true, tags: ["für Gäste", "Ofen"],
         summary: "Fluffiges Blech-Brot mit Oliven und Rosmarin.", ingredients: ing("500|g|Weizenmehl|Type 700;350|ml|Wasser;7|g|Trockenhefe;60|ml|Olivenöl;100|g|Oliven;2|Zweige|Rosmarin;1|TL|Salz"),
         steps: ["Teig im Thermomix 2 Min./Teigstufe kneten.", "2 Stunden gehen lassen.", "Aufs Blech drücken, Mulden formen, belegen.", "Bei 220 °C 20 Minuten backen."],
         daily_dozen: { bohnen: 0, beeren: 0, obst: 0, kreuzbluetler: 0, blattgruen: 0, gemuese: 0, leinsamen: 0, nuesse: 0, gewuerze: 1, vollkorn: 0 },
         health_note: "Weißmehl und reichlich Öl machen es zu einem Genussgericht.", health_tip: "Die Hälfte des Mehls durch Vollkorn-Dinkelmehl ersetzen.",
         source_account: "@ottolenghi", created_at: new Date(now - 864e5 * 1).toISOString() },
-      { ...base, id: "d5", kcal: 560, status: "eingang", title: "Brokkoli-Pasta mit Cashewcreme", category: "Hauptgericht", minutes: 20, servings: 4, ampel: "gruen", thermomix: true, tags: ["schnell", "vegan", "für Kinder"],
+      { ...base, id: "d5", kcal: 560, chol: "senkend", chol_note: "Vollkorn, Brokkoli und Cashews statt Schlagobers.", status: "eingang", title: "Brokkoli-Pasta mit Cashewcreme", category: "Hauptgericht", minutes: 20, servings: 4, ampel: "gruen", thermomix: true, tags: ["schnell", "vegan", "für Kinder"],
         summary: "Cremige Vollkornpasta mit Brokkoli, ganz ohne Sahne.", ai_flags: ["Mengen ergänzt"],
         ingredients: ing("400|g|Vollkornnudeln;1|Stück|Brokkoli;80|g|Cashews|eingeweicht;2|EL|Hefeflocken;1|Zehe|Knoblauch;1|Stück|Zitrone|Saft"),
         steps: ["Nudeln kochen, in den letzten 4 Minuten die Brokkoliröschen mitgaren.", "Cashews mit 200 ml Wasser, Hefeflocken, Knoblauch und Zitronensaft im Thermomix 1 Min./Stufe 10 pürieren.", "Alles vermengen."],
@@ -274,12 +275,12 @@ const api = {
     const now = S.imports.filter(busy).length;
     return now !== before;
   },
-  // ---- Kalorien pro Portion von Claude schätzen lassen (höchstens 15 Rezepte pro Aufruf) ----
+  // ---- Kalorien und Cholesterin-Wirkung von Claude schätzen lassen (höchstens 15 Rezepte pro Aufruf) ----
   async kcal(ids) {
-    let res = {};
+    let res = {}, chol = {};
     if (DEMO) {
       await new Promise((r) => setTimeout(r, 600));
-      for (const id of ids) res[id] = 400 + Math.round(Math.random() * 20) * 10;
+      for (const id of ids) { res[id] = 400 + Math.round(Math.random() * 20) * 10; chol[id] = { chol: "senkend", chol_note: "Hülsenfrüchte und Gemüse liefern lösliche Ballaststoffe." }; }
     } else {
       const { data } = await sb.auth.getSession();
       const r = await fetch(FN_URL, {
@@ -288,12 +289,13 @@ const api = {
       });
       const body = await r.json().catch(() => ({}));
       if (!r.ok || !body.ok) throw new Error(body.meldung || `Fehler ${r.status}`);
-      res = body.kcal || {};
+      res = body.kcal || {}; chol = body.chol || {};
     }
     for (const [id, k] of Object.entries(res)) { const x = S.recipes.find((y) => y.id === id); if (x) x.kcal = k; }
+    for (const [id, c] of Object.entries(chol)) { const x = S.recipes.find((y) => y.id === id); if (x) Object.assign(x, c); }
     W.count++;
     DEMO ? demoSave() : cacheSave();
-    return Object.keys(res).length;
+    return new Set([...Object.keys(res), ...Object.keys(chol)]).size;
   },
   async send(blobs, note) {
     if (DEMO) throw new Error("Im Demo-Modus werden keine Bilder gesendet.");
@@ -391,7 +393,7 @@ function renderFundus() {
   const all = S.recipes.filter((r) => r.status === "fundus");
   const cats = CATEGORIES.filter((c) => all.some((r) => r.category === c));
   setHTML($("#cat-chips"), ["Alle", ...cats].map((c) => `<button class="chip ${S.cat === c ? "on" : ""}" aria-pressed="${S.cat === c}" data-cat="${esc(c)}">${esc(c)}</button>`).join(""));
-  const F = [["fav", "♥ Lieblinge"], ["tm", "Thermomix"], ["quick", "bis 30 Min"], ["green", "Grüne Ampel"], ["new", "Noch nicht bewertet"]];
+  const F = [["fav", "♥ Lieblinge"], ["tm", "Thermomix"], ["quick", "bis 30 Min"], ["green", "Grüne Ampel"], ["chol", "Cholesterinsenkend"], ["new", "Noch nicht bewertet"]];
   setHTML($("#filter-chips"), F.map(([k, l]) => `<button class="chip ${S.filters.has(k) ? "on" : ""}" aria-pressed="${S.filters.has(k)}" data-f="${k}">${l}</button>`).join(""));
   const q = S.q.toLowerCase().trim();
   const list = all.filter((r) => {
@@ -400,6 +402,7 @@ function renderFundus() {
     if (S.filters.has("tm") && !r.thermomix) return false;
     if (S.filters.has("quick") && !(r.minutes && r.minutes <= 30)) return false;
     if (S.filters.has("green") && r.ampel !== "gruen") return false;
+    if (S.filters.has("chol") && r.chol !== "senkend") return false;
     if (S.filters.has("new") && Object.keys(S.ratings[r.id] || {}).length) return false;
     if (!q) return true;
     const hay = [r.title, r.summary, r.category, r.source_account, ...(r.tags || []), ...(r.ingredients || []).map((i) => i.name)].join(" ").toLowerCase();
@@ -501,16 +504,18 @@ function renderDozen() {
     <p class="hint">Antippen hakt eine Portion ab, nochmal antippen nimmt sie zurück. Auf den Namen tippen zeigt, was eine Portion ist. Deine Häkchen sieht nur du.</p>`;
 }
 
-// ---------------- Kalorien ----------------
-const kcalMissing = () => S.recipes.filter((r) => !r.kcal && (r.ingredients || []).length);
+// ---------------- Kalorien und Cholesterin ----------------
+// Fehlt die Datenbankspalte noch, ist r.chol undefined: dann nichts anzeigen oder anfordern.
+const cholMissing = (r) => (DEMO ? !r.chol : r.chol === null);
+const kcalMissing = () => S.recipes.filter((r) => (!r.kcal || cholMissing(r)) && (r.ingredients || []).length);
 function renderKcalBox() {
   const n = kcalMissing().length, busyNow = !!S.kcalBusy;
-  $("#kcal-box").innerHTML = `<h3>Kalorien pro Portion</h3>
-    <p>Claude schätzt die Kalorien beim Einlesen aus Zutaten und Portionen. Nach dem Bearbeiten der Zutaten wird neu gerechnet.</p>
+  $("#kcal-box").innerHTML = `<h3>Kalorien und Cholesterin</h3>
+    <p>Claude schätzt beim Einlesen die Kalorien pro Portion und ob ein Gericht den Cholesterinspiegel eher senkt oder erhöht. Nach dem Bearbeiten der Zutaten wird neu gerechnet.</p>
     ${busyNow ? `<p><b>Rechne … ${S.kcalBusy}</b></p>`
       : n ? `<button class="btn" data-kcalall>Für ${n} ${n === 1 ? "Rezept" : "Rezepte"} berechnen</button>`
-      : `<p class="hint">Alle Rezepte haben einen Kalorienwert.</p>`}
-    <p class="hint">Eine Schätzung nach üblichen Nährwerttabellen, bei ungenauen Mengen etwa ±15 %.</p>`;
+      : `<p class="hint">Alle Rezepte sind berechnet.</p>`}
+    <p class="hint">Kalorien nach üblichen Nährwerttabellen, bei ungenauen Mengen etwa ±15 %. Die Cholesterin-Angabe ist eine Einschätzung nach den Zutaten und ersetzt keinen ärztlichen Rat.</p>`;
 }
 async function kcalAll() {
   if (S.kcalBusy) return;
@@ -521,7 +526,7 @@ async function kcalAll() {
       S.kcalBusy = `${Math.min(i + 10, ids.length)} von ${ids.length}`; renderKcalBox();
       done += await api.kcal(ids.slice(i, i + 10));
     }
-    toast(`Kalorien für ${done} ${done === 1 ? "Rezept" : "Rezepte"} berechnet`);
+    toast(`${done} ${done === 1 ? "Rezept" : "Rezepte"} berechnet`);
   } catch (e) { toast("Fehler: " + e.message, 5000); }
   S.kcalBusy = ""; renderKcalBox(); render();
 }
@@ -699,6 +704,8 @@ function renderDetail() {
       ${r.ampel ? `<div class="health ${esc(r.ampel)}">
         <h3>${AMPEL[r.ampel] || ""}</h3>
         <p>${esc(r.health_note || "")}</p>
+        ${CHOL[r.chol] ? `<div class="chol"><i aria-hidden="true">${CHOL[r.chol][0]}</i><div><b>${CHOL[r.chol][1]}</b>${r.chol_note ? `<span>${esc(r.chol_note)}</span>` : ""}</div></div>`
+          : cholMissing(r) ? `<button class="chol" data-kcal1><i aria-hidden="true">?</i><div><b>Cholesterin-Wirkung einschätzen</b></div></button>` : ""}
         <div class="dz">${DOZEN.map(([k, l, max]) => { const n = Math.min(r.daily_dozen?.[k] || 0, max); return `<div><i>${Array.from({ length: max }, (_, j) => `<u class="${j < n ? "f" : ""}"></u>`).join("")}</i>${l}</div>`; }).join("")}</div>
         ${r.health_tip ? `<div class="tip"><b>Tipp:</b> ${esc(r.health_tip)}</div>` : ""}
       </div>` : ""}
@@ -749,7 +756,7 @@ async function saveEdit() {
   };
   const r = S.recipes.find((x) => x.id === D.id);
   const recalc = JSON.stringify(r.ingredients || []) !== JSON.stringify(patch.ingredients) || (r.servings || null) !== patch.servings;
-  if (recalc) patch.kcal = null;
+  if (recalc) { patch.kcal = null; if (r.chol !== undefined) { patch.chol = null; patch.chol_note = null; } }
   try { await api.update(D.id, patch); D.edit = false; D.portions = patch.servings || D.portions; renderDetail(); toast("Gesichert"); }
   catch (e) { return toast("Fehler: " + e.message); }
   if (recalc && patch.ingredients.length) { const id = D.id; api.kcal([id]).then(() => { if (D?.id === id && !D.edit) renderDetail(); render(); }).catch(() => {}); }
@@ -859,7 +866,7 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.p) { D.portions = Math.max(1, Math.min(24, D.portions + +t.dataset.p)); return renderDetail(); }
   if (t.dataset.star) return safe(() => api.rate(D.id, +t.dataset.star), renderDetail);
   if (t.hasAttribute("data-kcal1")) {
-    t.disabled = true; t.textContent = "rechne …";
+    t.disabled = true; (t.querySelector("b") || t).textContent = "rechne …";
     try { await api.kcal([D.id]); } catch (err) { toast("Fehler: " + err.message, 5000); }
     return renderDetail();
   }
