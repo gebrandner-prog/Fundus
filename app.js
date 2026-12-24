@@ -6,7 +6,7 @@
 // ============================================================
 "use strict";
 
-const APP_VERSION = 18;
+const APP_VERSION = 19;
 const CFG = window.FUNDUS_CONFIG || {};
 const DEMO = /[?&]demo\b/.test(location.search) || !CFG.supabaseUrl || !CFG.supabaseAnonKey;
 const FN_URL = (CFG.supabaseUrl || "https://DEIN-PROJEKT.supabase.co") + "/functions/v1/fundus-import";
@@ -316,6 +316,69 @@ const api = {
   },
 };
 
+// ---------------- Einbandfarben ----------------
+// Jedes Rezept ist ein Buch im Fundus. Die Farben des Einbands kommen aus seinen Zutaten:
+// Helligkeit immer ≤ 0,55 (OKLCH), damit weiße Schrift überall mindestens 4,5:1 Kontrast hat.
+const INK = [
+  [/matcha|grüntee|edamame|avocado|limette/, ".51 .115 132"],
+  [/heidelbeer|brombeer|melanzani|aubergine|zwetschk|pflaume|powidl|holunder/, ".42 .12 300"],
+  [/rote bete|rote rübe|rotkraut|blaukraut|weihnachtskraut|granatapfel|radicchio|rotwein/, ".44 .14 350"],
+  [/tomate|paradeis|paprika|chili|erdbeer|himbeer|kirsch|shakshuka|harissa|gochujang/, ".51 .165 28"],
+  [/süßkartoffel|karotte|möhre|kürbis|marille|aprikose|orange|mango|rote linse|rotes linsen/, ".55 .135 50"],
+  [/thunfisch|sardine|makrele|forelle|kabeljau|muschel|miso|nori|alge/, ".45 .085 235"],
+  [/lachs|garnele|shrimp/, ".54 .13 35"],
+  [/spinat|grünkohl|mangold|brokkoli|broccoli|rosenkohl|kohlsprosse|wirsing|pak ?choi|rucola|salat|erbse|zucchini|gurke|lauch|spargel|basilikum|petersilie|salbei|rosmarin|kraut/, ".45 .10 152"],
+  [/zitrone|ingwer|kurkuma|curry|mais|mchadi|honig|safran|ananas|banane|eierlikör|senf/, ".55 .108 88"],
+  [/kidneybohne|lobio|rote bohne/, ".43 .115 18"],
+  [/linse|kichererbse|bohne|hummus|falafel/, ".53 .10 66"],
+  [/kakao|schoko|kaffee|espresso|haselnuss|walnuss|nuss|maroni|zimt/, ".41 .07 45"],
+  [/rind|steak|faschiert|hackfleisch|beef|bulgogi|tafelspitz|lamm|wild|speck/, ".43 .11 25"],
+  [/pilz|champignon|shiitake|seitling|trüffel/, ".44 .045 65"],
+  [/schwein|schinken|schnitzel|truthahn|pute|huhn|hähnchen|hendl|chicken/, ".51 .10 42"],
+  [/hafer|dinkel|vollkorn|roggen|brot|müsli|sesam|tahin|cashew|mandel/, ".49 .075 72"],
+  [/oliven(?!öl)|kapern/, ".45 .07 118"],
+  [/kartoffel|erdäpfel|gnocchi|nudel|pasta|topfen|käse|butter|obers|sahne|vanille/, ".53 .088 78"],
+];
+const INK_CAT = { "Frühstück": ".52 .11 60", "Hauptgericht": ".47 .12 30", "Suppe": ".53 .13 45", "Salat": ".46 .11 145", "Bowl": ".47 .09 170", "Beilage": ".48 .09 115",
+  "Brot & Gebäck": ".49 .08 65", "Süßes": ".46 .13 355", "Snack": ".51 .11 80", "Sauce & Dip": ".48 .14 32", "Getränk": ".47 .09 200" };
+const inkCache = new Map();
+function cover(r) {
+  const names = (r.ingredients || []).map((i) => i.name).join("|"), key = r.title + "¦" + names + r.category;
+  if (inkCache.has(key)) return inkCache.get(key);
+  const title = String(r.title || "").toLowerCase(), found = [];
+  const add = (text) => {
+    INK.map(([re, c]) => [text.search(re), c]).filter(([p]) => p >= 0).sort((a, b) => a[0] - b[0]).forEach(([, c]) => { if (!found.includes(c)) found.push(c); });
+  };
+  add(title);                                                         // Titel prägt den Einband …
+  (r.ingredients || []).forEach((i) => found.length < 3 && add(String(i.name || "").toLowerCase()));  // … dann die Zutaten der Reihe nach
+  const base = INK_CAT[r.category] || ".44 .10 150";
+  if (!found.length) found.push(base);
+  while (found.length < 3) { const [l, c, h] = found[0].split(" ").map(Number); found.push(`${(l - 0.05).toFixed(2)} ${c} ${(h + (found.length === 1 ? 24 : 336)) % 360}`); }
+  // Nebenfarben höchstens 60° vom Grundton entfernt, sonst wird der Verlauf grau und schmutzig
+  const h0 = +found[0].split(" ")[2];
+  for (const i of [1, 2]) {
+    const [l, c, h] = found[i].split(" ").map(Number), d = ((h - h0 + 540) % 360) - 180;
+    found[i] = `${l} ${c} ${Math.round(h0 + Math.max(-60, Math.min(60, d)) + 360) % 360}`;
+  }
+  const css = `--a:oklch(${found[0]});--b:oklch(${found[1]});--c:oklch(${found[2]})`;
+  inkCache.set(key, css); return css;
+}
+const shortTime = (m) => (m >= 60 && m % 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")} Std` : minutesText(m));
+const thumb = (r) => `<span class="cv mini" style="${cover(r)}" aria-hidden="true"></span>`;
+
+// Einband wächst zur Rezeptseite (View Transitions, wo verfügbar)
+function morph(from, update, to) {
+  if (!from || !document.startViewTransition || document.hidden || matchMedia("(prefers-reduced-motion:reduce)").matches) return update();
+  let el = null;
+  from.style.viewTransitionName = "einband";
+  const vt = document.startViewTransition(() => {
+    from.style.viewTransitionName = ""; update();
+    el = to(); if (el) el.style.viewTransitionName = "einband";
+  });
+  vt.ready.catch(() => {});
+  vt.finished.catch(() => {}).then(() => { if (el) el.style.viewTransitionName = ""; });
+}
+
 // ---------------- Hilfen ----------------
 // Nur neu zeichnen, wenn sich wirklich etwas geändert hat (kein Flackern, Eingaben bleiben stehen)
 function setHTML(el, html) {
@@ -372,6 +435,7 @@ function show(view) {
   $$("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.v === view));
   const title = { fundus: "Fundus", woche: "Woche", eingang: "Eingang", neu: "Hinzufügen", mehr: "Mehr" }[view];
   $("#view-title").textContent = title; $("#mini-title").textContent = title;
+  $("#view-date").textContent = new Date().toLocaleDateString("de-AT", { weekday: "long", day: "numeric", month: "long" });
   render();
   window.scrollTo(0, 0);
 }
@@ -408,18 +472,37 @@ function renderFundus() {
     const hay = [r.title, r.summary, r.category, r.source_account, ...(r.tags || []), ...(r.ingredients || []).map((i) => i.name)].join(" ").toLowerCase();
     return q.split(/\s+/).every((w) => hay.includes(w));
   });
-  $("#count").textContent = `${list.length} von ${all.length} Rezepten`;
+  const pure = S.cat === "Alle" && !S.filters.size && !q;
+  $("#count").textContent = pure ? `${all.length} Rezepte` : `${list.length} von ${all.length} Rezepten`;
+  const feat = pure && all.length > 3 ? todaysPick(all) : null;
+  setHTML($("#feature"), feat ? `<button class="cv rc feat" data-open="${esc(feat.r.id)}" style="${cover(feat.r)}">
+      <span class="eye"><span class="cat">${feat.label}</span></span>
+      <h3>${esc(feat.r.title)}</h3>
+      ${feat.r.summary ? `<p class="sum">${esc(feat.r.summary)}</p>` : ""}
+      <span class="foot"><span>${[feat.r.category, shortTime(feat.r.minutes), feat.r.kcal ? feat.r.kcal + " kcal" : ""].filter(Boolean).map(esc).join(" · ")}</span></span>
+    </button>` : "");
   setHTML($("#list"), list.length ? list.map((r) => {
-    const st = avgStars(r.id), facts = [r.minutes >= 60 && r.minutes % 60 ? `${Math.floor(r.minutes / 60)}:${String(r.minutes % 60).padStart(2, "0")} Std` : minutesText(r.minutes), r.kcal ? `${r.kcal} kcal` : ""].filter(Boolean).join(" · ");
-    return `<button class="rc" data-open="${esc(r.id)}">
-      <span class="eye"><span class="amp ${esc(r.ampel)}" role="img" aria-label="${esc(AMPEL[r.ampel] || "")}"></span><span class="cat">${esc(r.category || "")}</span>${isFav(r) ? '<span class="heart" role="img" aria-label="Familienliebling">♥</span>' : ""}</span>
+    const st = avgStars(r.id), facts = [shortTime(r.minutes), r.kcal ? `${r.kcal} kcal` : ""].filter(Boolean).join(" · ");
+    return `<button class="cv rc" data-open="${esc(r.id)}" style="${cover(r)}">
+      ${planned(r.id) ? `<i class="ribbon" aria-hidden="true"></i>` : ""}
+      <span class="eye"><span class="amp ${esc(r.ampel)}" role="img" aria-label="${esc(AMPEL[r.ampel] || "")}"></span><span class="cat">${esc(r.category || "")}</span></span>
       <h3>${esc(r.title)}</h3>
-      ${r.summary ? `<p class="sum">${esc(r.summary)}</p>` : ""}
       ${planned(r.id) ? `<span class="inplan">Diese Woche</span>` : ""}
-      <span class="foot"><span>${facts}</span>${st ? `<span class="stars"><i aria-hidden="true">★</i> ${st.toFixed(1).replace(".", ",")}</span>` : ""}</span>
+      <span class="foot"><span>${facts}</span>${st || isFav(r) ? `<span class="stars">${isFav(r) ? '<span class="heart" role="img" aria-label="Familienliebling">♥</span> ' : ""}${st ? `<i aria-hidden="true">★</i> ${st.toFixed(1).replace(".", ",")}` : ""}</span>` : ""}</span>
     </button>`;
   }).join("")
     : `<div class="empty"><h3>${all.length ? "Nichts gefunden" : "Noch keine Rezepte"}</h3><p>${all.length ? "Probiere einen anderen Suchbegriff oder Filter." : "Schick deine ersten Screenshots über „Hinzufügen“ oder den iPhone-Kurzbefehl."}</p></div>`);
+}
+
+// Heute geplantes Gericht, sonst jeden Tag eine andere Idee (bevorzugt grüne Ampel, nicht schon im Plan)
+function todaysPick(all) {
+  const d = new Date(), day = ((d.getDay() + 6) % 7) + 1;
+  const e = S.plan.find((x) => x.day === day && !x.done && all.some((r) => r.id === x.recipe_id));
+  if (e) return { r: all.find((r) => r.id === e.recipe_id), label: "Heute auf dem Tisch" };
+  const meals = all.filter((r) => ["Hauptgericht", "Bowl", "Suppe", "Salat"].includes(r.category) && !planned(r.id)), green = meals.filter((r) => r.ampel === "gruen");
+  const pool = (green.length > 2 ? green : meals.length ? meals : all).map((r) => r.id).sort();
+  const n = Math.floor((d - d.getTimezoneOffset() * 6e4) / 864e5);
+  return { r: all.find((r) => r.id === pool[n % pool.length]), label: "Idee für heute" };
 }
 
 function renderInbox(inbox) {
@@ -434,7 +517,7 @@ function renderInbox(inbox) {
     return `<div class="swipe" data-id="${esc(r.id)}">
       <div class="under"><span class="l">Verwerfen</span><span class="r">Übernehmen</span></div>
       <div class="ic" data-open="${esc(r.id)}">
-        <div><h3><span class="amp ${esc(r.ampel)}"></span>${esc(r.title)}</h3>
+        ${thumb(r)}<div><h3><span class="amp ${esc(r.ampel)}"></span>${esc(r.title)}</h3>
           <div class="meta">${esc(r.category || "")}${r.minutes ? " · " + minutesText(r.minutes) : ""}${r.source_account ? " · " + esc(r.source_account) : ""}</div>
           <p class="sum">${esc(r.summary || "")}</p>
           ${dup ? `<span class="flag dup">Ähnlich wie „${esc(dup.title)}“</span>` : ""}${(r.ai_flags || []).map((f) => `<span class="flag">${esc(f)}</span>`).join("")}
@@ -494,10 +577,9 @@ function renderDozen() {
   $("#dozen").innerHTML = `
     <div class="dd-head">
       <button class="nav" data-ddday="-1" aria-label="Tag zurück">‹</button>
-      <div><b>${esc(label)}</b><small>${sum} von ${DD_TOTAL} Portionen</small></div>
+      <div><div class="ring" role="progressbar" aria-label="Portionen" aria-valuemin="0" aria-valuemax="${DD_TOTAL}" aria-valuenow="${sum}" style="--p:${(sum / DD_TOTAL) * 100}%"><b>${sum}</b><small>von ${DD_TOTAL}</small></div><b>${esc(label)}</b></div>
       <button class="nav" data-ddday="1" aria-label="Tag vor" ${S.dzDay >= 0 ? "disabled" : ""}>›</button>
     </div>
-    <div class="dd-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${DD_TOTAL}" aria-valuenow="${sum}"><span style="width:${(sum / DD_TOTAL) * 100}%"></span></div>
     <ul class="dd">${DD.map(row).join("")}</ul>
     <h3 class="wday">Nahrungsergänzung</h3>
     <ul class="dd">${DD_EXTRA.map(row).join("")}</ul>
@@ -620,12 +702,18 @@ function renderPlan() {
     return;
   }
   const groups = [...DAYS.map((d, i) => [d, i + 1]), ["Noch ohne Tag", null]];
-  setHTML(el, groups.map(([label, day]) => {
+  const today = ((new Date().getDay() + 6) % 7) + 1;
+  const strip = `<div class="strip">${DAYS.map((d, i) => {
+    const g = rows.filter((x) => x.e.day === i + 1), x = g[0];
+    return `<div class="${i + 1 === today ? "now" : ""}"><span aria-hidden="true">${d.slice(0, 2)}</span>${x
+      ? `<button class="cv mini ${x.e.done ? "done" : ""}" data-open="${esc(x.r.id)}" style="${cover(x.r)}" aria-label="${d}: ${esc(x.r.title)}">${g.length > 1 ? `<b>${g.length}</b>` : ""}</button>` : `<i class="slot" aria-hidden="true"></i>`}</div>`;
+  }).join("")}</div>`;
+  setHTML(el, strip + groups.map(([label, day]) => {
     const g = rows.filter((x) => (x.e.day ?? null) === day);
     if (!g.length) return "";
-    return `<h3 class="wday">${label}</h3>` + g.map(({ e, r }) => `
+    return `<h3 class="wday">${label}${day === today ? " <em>Heute</em>" : ""}</h3>` + g.map(({ e, r }) => `
       <div class="wk ${e.done ? "done" : ""}">
-        <button class="wk-t" data-open="${esc(r.id)}"><span class="amp ${esc(r.ampel)}"></span>${esc(r.title)}<small>${[r.category, minutesText(r.minutes), r.kcal ? `${r.kcal} kcal` : ""].filter(Boolean).map(esc).join(" · ")}</small></button>
+        <button class="wk-t" data-open="${esc(r.id)}">${thumb(r)}<span><span class="amp ${esc(r.ampel)}"></span>${esc(r.title)}<small>${[r.category, minutesText(r.minutes), r.kcal ? `${r.kcal} kcal` : ""].filter(Boolean).map(esc).join(" · ")}</small></span></button>
         <div class="wk-row">
           <select data-day="${esc(e.id)}" aria-label="Tag für ${esc(r.title)}"><option value="">Tag …</option>${DAYS.map((d, i) => `<option value="${i + 1}" ${e.day === i + 1 ? "selected" : ""}>${d}</option>`).join("")}</select>
           <div class="portions sm"><button data-wp="-1" data-e="${esc(e.id)}" aria-label="weniger Portionen">−</button><b>${e.portions}</b><button data-wp="1" data-e="${esc(e.id)}" aria-label="mehr Portionen">+</button></div>
@@ -634,7 +722,7 @@ function renderPlan() {
         </div>
       </div>`).join("");
   }).join("") + `<p class="hint">Portionen bestimmen die Mengen auf der Einkaufsliste. Gekochte Gerichte zählen dort nicht mehr mit.</p>
-    <div class="d-acts"><button class="btn warn" data-wclear>Woche neu beginnen</button></div>`);
+    <div class="d-acts"><button class="btn quiet" data-wclear>Woche neu beginnen</button></div>`);
 }
 
 function renderShop(list) {
@@ -666,18 +754,24 @@ async function shareList() {
 
 // ---------------- Rezept-Ansicht ----------------
 let D = { id: null, portions: 4, edit: false };
-async function openRecipe(id, push = true) {
+function openRecipe(id, push = true, from = null) {
   const r = S.recipes.find((x) => x.id === id); if (!r) return;
   D = { id, portions: r.servings || 4, edit: false };
-  renderDetail();
-  $("#detail").hidden = false; $("#detail").scrollTop = 0;
-  document.body.style.overflow = "hidden";
+  morph(from, () => {
+    renderDetail();
+    $("#detail").hidden = false; $("#detail").scrollTop = 0; $("#detail").classList.remove("scrolled");
+    document.body.style.overflow = "hidden";
+  }, () => $(".hero"));
   if (push) history.pushState({ recipe: id }, "", "#rezept");
 }
-function closeRecipe(fromPop = false) {
-  $("#detail").hidden = true; document.body.style.overflow = "";
+let closing = false;
+function closeRecipe(fromPop = false, animate = false) {
+  if (closing) return;
+  closing = true;
+  const id = D.id, hero = animate && $("#detail").scrollTop < 200 ? $(".hero") : null;
+  morph(hero, () => { $("#detail").hidden = true; document.body.style.overflow = ""; closing = false; render(); },
+    () => $$(`#v-${S.view} .cv[data-open="${CSS.escape(id)}"]`).find((c) => { const b = c.getBoundingClientRect(); return b.bottom > 0 && b.top < innerHeight; }));
   if (!fromPop && history.state?.recipe) history.back();
-  render();
 }
 function renderDetail() {
   const r = S.recipes.find((x) => x.id === D.id); if (!r) return closeRecipe();
@@ -687,24 +781,26 @@ function renderDetail() {
   const mine = S.ratings[r.id]?.[S.me.user_id] || 0;
   const others = S.members.filter((m) => m.user_id !== S.me.user_id && S.ratings[r.id]?.[m.user_id]).map((m) => `${m.name} ${"★".repeat(S.ratings[r.id][m.user_id])}`);
   el.innerHTML = `
-    <div class="d-top"><button class="nav back" data-close>Zurück</button><span class="d-title" aria-hidden="true">${esc(r.title)}</span><button class="nav" data-edit>Bearbeiten</button></div>
-    <div class="d-wrap">
+    <div class="d-top over"><button class="nav back" data-close>Zurück</button><span class="d-title" aria-hidden="true">${esc(r.title)}</span><button class="nav" data-edit>Bearbeiten</button></div>
+    <header class="hero cv" style="${cover(r)}"><div>
       <h2>${esc(r.title)}</h2>
-      <p class="d-sum">${esc(r.summary || "")}</p>
+      ${r.summary ? `<p class="d-sum">${esc(r.summary)}</p>` : ""}
       <div class="tags">${esc(r.category) ? `<span class="tag">${esc(r.category)}</span>` : ""}${r.thermomix ? '<span class="tag tm">Thermomix</span>' : ""}${(r.tags || []).map((t) => `<span class="tag">${esc(t)}</span>`).join("")}</div>
-      ${r.status === "eingang" ? `<div class="d-acts"><button class="btn warn" data-drop>Verwerfen</button><button class="btn" data-keep>In den Fundus übernehmen</button></div>`
-        : planned(r.id) ? `<div class="d-acts"><button class="btn alt plan-on" data-plan>✓ Im Plan · ${planned(r.id).portions} Portionen</button><button class="btn alt go" data-v="woche" data-close>Woche ›</button></div>`
-        : `<div class="d-acts"><button class="btn" data-plan>＋ Zum Wochenplan · ${D.portions} Portionen</button></div>`}
+    </div></header>
+    <div class="d-wrap">
       <div class="facts">
         <div><b>${minutesText(r.minutes) || "–"}</b><span>Gesamtzeit</span></div>
         <div><div class="portions"><button data-p="-1" aria-label="weniger Portionen">−</button><b>${D.portions}</b><button data-p="1" aria-label="mehr Portionen">+</button></div><span>Portionen</span></div>
         <div>${r.kcal ? `<b>≈ ${r.kcal}</b>` : `<button class="kc-go" data-kcal1>berechnen</button>`}<span>kcal pro Portion</span></div>
         <div><b>${dozenCount(r)}/10</b><span>Daily-Dozen-Gruppen</span></div>
       </div>
+      ${r.status === "eingang" ? `<div class="d-acts"><button class="btn warn" data-drop>Verwerfen</button><button class="btn" data-keep>In den Fundus übernehmen</button></div>`
+        : planned(r.id) ? `<div class="d-acts"><button class="btn alt plan-on" data-plan>✓ Im Plan · ${planned(r.id).portions} Portionen</button><button class="btn alt go" data-v="woche" data-close>Woche ›</button></div>`
+        : `<div class="d-acts"><button class="btn" data-plan>＋ Zum Wochenplan · ${D.portions} Portionen</button></div>`}
       ${r.ampel ? `<div class="health ${esc(r.ampel)}">
-        <h3>${AMPEL[r.ampel] || ""}</h3>
+        <h3><span class="amp ${esc(r.ampel)}"></span>${AMPEL[r.ampel] || ""}</h3>
         <p>${esc(r.health_note || "")}</p>
-        ${CHOL[r.chol] ? `<div class="chol"><i aria-hidden="true">${CHOL[r.chol][0]}</i><div><b>${CHOL[r.chol][1]}</b>${r.chol_note ? `<span>${esc(r.chol_note)}</span>` : ""}</div></div>`
+        ${CHOL[r.chol] ? `<div class="chol ${esc(r.chol)}"><i aria-hidden="true">${CHOL[r.chol][0]}</i><div><b>${CHOL[r.chol][1]}</b>${r.chol_note ? `<span>${esc(r.chol_note)}</span>` : ""}</div></div>`
           : cholMissing(r) ? `<button class="chol" data-kcal1><i aria-hidden="true">?</i><div><b>Cholesterin-Wirkung einschätzen</b></div></button>` : ""}
         <div class="dz">${DOZEN.map(([k, l, max]) => { const n = Math.min(r.daily_dozen?.[k] || 0, max); return `<div><i>${Array.from({ length: max }, (_, j) => `<u class="${j < n ? "f" : ""}"></u>`).join("")}</i>${l}</div>`; }).join("")}</div>
         ${r.health_tip ? `<div class="tip"><b>Tipp:</b> ${esc(r.health_tip)}</div>` : ""}
@@ -844,7 +940,7 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.cat) { S.cat = t.dataset.cat; return renderFundus(); }
   if (t.dataset.f) { S.filters.has(t.dataset.f) ? S.filters.delete(t.dataset.f) : S.filters.add(t.dataset.f); return renderFundus(); }
   if (t.dataset.act) { const id = t.closest(".swipe").dataset.id; return decide(id, t.dataset.act === "keep"); }
-  if (t.dataset.open) { if (t.dataset.justSwiped) { delete t.dataset.justSwiped; return; } return openRecipe(t.dataset.open); }
+  if (t.dataset.open) { if (t.dataset.justSwiped) { delete t.dataset.justSwiped; return; } return openRecipe(t.dataset.open, true, t.matches(".cv") ? t : $(".cv", t)); }
   if (t.dataset.rm !== undefined) { const [f] = S.files.splice(+t.dataset.rm, 1); URL.revokeObjectURL(f.url); return renderNew(); }
   if (t.hasAttribute("data-newtoken")) {
     if (t.dataset.sure !== "1") { t.dataset.sure = "1"; t.textContent = "Wirklich erneuern?"; return; }
@@ -859,7 +955,7 @@ document.addEventListener("click", async (e) => {
   }
   // Rezept-Ansicht
   const r = S.recipes.find((x) => x.id === D.id);
-  if (t.hasAttribute("data-close")) return closeRecipe();
+  if (t.hasAttribute("data-close")) return closeRecipe(false, true);
   if (t.hasAttribute("data-edit")) { D.edit = true; return renderDetail(); }
   if (t.hasAttribute("data-cancel")) { D.edit = false; return renderDetail(); }
   if (t.hasAttribute("data-save")) return saveEdit();

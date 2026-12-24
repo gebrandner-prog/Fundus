@@ -14,7 +14,7 @@
   <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=10">
+  <link rel="stylesheet" href="style.css?v=11">
   <link rel="preconnect" href="https://teapmymbbgoeiasygibi.supabase.co" crossorigin>
   <script id="sb-lib" async src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.1/dist/umd/supabase.min.js" integrity="sha384-rONULF7BcIpU+mBrW9/e9DhAVbCUwcewd5ivsb4/z3qqi1anKKkZ+KZpFRHHM3pG" crossorigin="anonymous"></script>
 </head>
@@ -42,7 +42,7 @@
   <!-- schmale Leiste oben: zeigt den Titel klein, sobald der große Titel weggescrollt ist -->
   <header class="bar" id="bar"><span class="bar-title" id="mini-title" aria-hidden="true">Fundus</span></header>
   <div class="big">
-    <h1 id="view-title">Fundus</h1>
+    <div class="ttl"><p id="view-date"></p><h1 id="view-title">Fundus</h1></div>
     <span id="demo-badge" class="demo" hidden>Demo</span>
   </div>
 
@@ -54,6 +54,7 @@
       </div>
       <div class="chips scroll" id="cat-chips"></div>
       <div class="chips scroll" id="filter-chips"></div>
+      <div id="feature"></div>
       <p class="count" id="count"></p>
       <div class="grid" id="list"></div>
     </section>
@@ -142,6 +143,6 @@
 <div id="toast" class="toast" role="status" hidden></div>
 
 <script src="config.js?v=1"></script>
-<script src="app.js?v=18"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>
