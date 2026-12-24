@@ -101,7 +101,7 @@ main{max-width:1100px;margin:0 auto;padding:4px 16px calc(var(--safe-b) + 110px)
 #cat-chips .chip.on{background:var(--ink);color:var(--bg)}
 .count{font-variant-numeric:lining-nums;font-family:var(--ny);font-size:1.2941rem;font-weight:600;margin:10px 0 12px}
 
-/* Einband: jedes Rezept ist ein Buch. --a, --b, --c kommen aus den Zutaten (app.js, cover) */
+/* Einband: jedes Rezept ist ein Buch. --a, --b, --c zeigen, wie gesund es ist (app.js, cover) */
 .cv{position:relative;color:#fff;border:0;border-radius:6px 16px 16px 6px;background:
   linear-gradient(90deg,rgba(0,0,0,.26),rgba(0,0,0,.05) 5px,rgba(0,0,0,.2) 7px,rgba(255,255,255,.1) 8.5px,transparent 13px),
   linear-gradient(0deg,rgba(0,0,0,.16),transparent 60%),
@@ -116,7 +116,7 @@ main{max-width:1100px;margin:0 auto;padding:4px 16px calc(var(--safe-b) + 110px)
 .rc{display:flex;flex-direction:column;min-height:212px;padding:15px 14px 13px 20px;cursor:pointer;text-align:left;transition:transform .2s cubic-bezier(.2,.8,.2,1)}
 .rc:active{transform:scale(.965)}
 .rc .eye{display:flex;align-items:center;gap:7px;min-height:18px;margin-bottom:9px;padding-right:22px;font-size:0.7059rem;font-weight:600}
-.cv .amp{flex:none;margin:0;box-shadow:0 0 0 1.5px #fff}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .rc .eye .cat{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rc h3{font-family:var(--ny);font-weight:600;font-size:1.2353rem;line-height:1.16;letter-spacing:-.005em;hyphens:auto;-webkit-hyphenate-limit-before:6;-webkit-hyphenate-limit-after:5;hyphenate-limit-chars:13 6 5;font-variant-numeric:lining-nums;overflow-wrap:break-word;text-wrap:pretty}
 .rc .inplan{align-self:flex-start;margin-top:9px;font-size:0.7059rem;color:#fff}
@@ -124,6 +124,9 @@ main{max-width:1100px;margin:0 auto;padding:4px 16px calc(var(--safe-b) + 110px)
 .rc .foot span{white-space:nowrap}
 .stars{font-weight:600}
 .stars i{font-style:normal}
+/* Legende der Farbskala unter „Mehr“ */
+.scale{height:14px;margin:12px 0 6px;border-radius:7px}
+.scale-l{display:flex;justify-content:space-between;font-size:0.7647rem;color:var(--mut)}
 /* Lesezeichen: steht im Wochenplan */
 .ribbon{position:absolute;top:-3px;right:15px;width:15px;height:36px;background:linear-gradient(90deg,#fff,#e9e9ee);clip-path:polygon(0 0,100% 0,100% 100%,50% 78%,0 100%)}
 #feature:empty{display:none}

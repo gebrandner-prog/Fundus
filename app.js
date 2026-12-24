@@ -6,7 +6,7 @@
 // ============================================================
 "use strict";
 
-const APP_VERSION = 19;
+const APP_VERSION = 20;
 const CFG = window.FUNDUS_CONFIG || {};
 const DEMO = /[?&]demo\b/.test(location.search) || !CFG.supabaseUrl || !CFG.supabaseAnonKey;
 const FN_URL = (CFG.supabaseUrl || "https://DEIN-PROJEKT.supabase.co") + "/functions/v1/fundus-import";
@@ -317,51 +317,26 @@ const api = {
 };
 
 // ---------------- Einbandfarben ----------------
-// Jedes Rezept ist ein Buch im Fundus. Die Farben des Einbands kommen aus seinen Zutaten:
-// Helligkeit immer ≤ 0,55 (OKLCH), damit weiße Schrift überall mindestens 4,5:1 Kontrast hat.
-const INK = [
-  [/matcha|grüntee|edamame|avocado|limette/, ".51 .115 132"],
-  [/heidelbeer|brombeer|melanzani|aubergine|zwetschk|pflaume|powidl|holunder/, ".42 .12 300"],
-  [/rote bete|rote rübe|rotkraut|blaukraut|weihnachtskraut|granatapfel|radicchio|rotwein/, ".44 .14 350"],
-  [/tomate|paradeis|paprika|chili|erdbeer|himbeer|kirsch|shakshuka|harissa|gochujang/, ".51 .165 28"],
-  [/süßkartoffel|karotte|möhre|kürbis|marille|aprikose|orange|mango|rote linse|rotes linsen/, ".55 .135 50"],
-  [/thunfisch|sardine|makrele|forelle|kabeljau|muschel|miso|nori|alge/, ".45 .085 235"],
-  [/lachs|garnele|shrimp/, ".54 .13 35"],
-  [/spinat|grünkohl|mangold|brokkoli|broccoli|rosenkohl|kohlsprosse|wirsing|pak ?choi|rucola|salat|erbse|zucchini|gurke|lauch|spargel|basilikum|petersilie|salbei|rosmarin|kraut/, ".45 .10 152"],
-  [/zitrone|ingwer|kurkuma|curry|mais|mchadi|honig|safran|ananas|banane|eierlikör|senf/, ".55 .108 88"],
-  [/kidneybohne|lobio|rote bohne/, ".43 .115 18"],
-  [/linse|kichererbse|bohne|hummus|falafel/, ".53 .10 66"],
-  [/kakao|schoko|kaffee|espresso|haselnuss|walnuss|nuss|maroni|zimt/, ".41 .07 45"],
-  [/rind|steak|faschiert|hackfleisch|beef|bulgogi|tafelspitz|lamm|wild|speck/, ".43 .11 25"],
-  [/pilz|champignon|shiitake|seitling|trüffel/, ".44 .045 65"],
-  [/schwein|schinken|schnitzel|truthahn|pute|huhn|hähnchen|hendl|chicken/, ".51 .10 42"],
-  [/hafer|dinkel|vollkorn|roggen|brot|müsli|sesam|tahin|cashew|mandel/, ".49 .075 72"],
-  [/oliven(?!öl)|kapern/, ".45 .07 118"],
-  [/kartoffel|erdäpfel|gnocchi|nudel|pasta|topfen|käse|butter|obers|sahne|vanille/, ".53 .088 78"],
-];
-const INK_CAT = { "Frühstück": ".52 .11 60", "Hauptgericht": ".47 .12 30", "Suppe": ".53 .13 45", "Salat": ".46 .11 145", "Bowl": ".47 .09 170", "Beilage": ".48 .09 115",
-  "Brot & Gebäck": ".49 .08 65", "Süßes": ".46 .13 355", "Snack": ".51 .11 80", "Sauce & Dip": ".48 .14 32", "Getränk": ".47 .09 200" };
-const inkCache = new Map();
+// Die Farbe des Einbands zeigt, wie gesund ein Rezept ist: 0 = tiefrot, 50 = senfgelb, 100 = sattgrün.
+// Die Ampel legt den Bereich fest (so widersprechen sich Farbe und Ampel nie). Innerhalb des Bereichs
+// zählen die Daily-Dozen-Gruppen (60 %) und die Cholesterin-Wirkung (40 %).
+const BAND = { gruen: [68, 100], gelb: [34, 66], rot: [0, 32] };
+function healthScore(r) {
+  const b = BAND[r.ampel]; if (!b) return null;
+  const chol = { senkend: 1, neutral: 0.5, erhoehend: 0 }[r.chol] ?? 0.5;
+  return Math.round(b[0] + (b[1] - b[0]) * (0.6 * Math.min(1, dozenCount(r) / 6) + 0.4 * chol));
+}
+// Stützstellen: Punktzahl, Helligkeit, Sättigung, Farbton (OKLCH). Helligkeit ≤ 0,55: weiße Schrift bleibt ≥ 4,5:1.
+const SCALE = [[0, .40, .155, 25], [32, .51, .165, 34], [34, .54, .145, 50], [50, .55, .115, 76], [66, .54, .112, 104], [68, .52, .12, 126], [84, .48, .125, 143], [100, .42, .11, 153]];
+function scaleColor(p, dl = 0, dh = 0) {
+  const i = Math.max(1, SCALE.findIndex((x) => x[0] >= p)), a = SCALE[i - 1], b = SCALE[i], t = (p - a[0]) / (b[0] - a[0]);
+  const m = (k) => a[k] + (b[k] - a[k]) * t;
+  return `oklch(${Math.min(.55, m(1) + dl).toFixed(3)} ${m(2).toFixed(3)} ${(m(3) + dh).toFixed(1)})`;
+}
 function cover(r) {
-  const names = (r.ingredients || []).map((i) => i.name).join("|"), key = r.title + "¦" + names + r.category;
-  if (inkCache.has(key)) return inkCache.get(key);
-  const title = String(r.title || "").toLowerCase(), found = [];
-  const add = (text) => {
-    INK.map(([re, c]) => [text.search(re), c]).filter(([p]) => p >= 0).sort((a, b) => a[0] - b[0]).forEach(([, c]) => { if (!found.includes(c)) found.push(c); });
-  };
-  add(title);                                                         // Titel prägt den Einband …
-  (r.ingredients || []).forEach((i) => found.length < 3 && add(String(i.name || "").toLowerCase()));  // … dann die Zutaten der Reihe nach
-  const base = INK_CAT[r.category] || ".44 .10 150";
-  if (!found.length) found.push(base);
-  while (found.length < 3) { const [l, c, h] = found[0].split(" ").map(Number); found.push(`${(l - 0.05).toFixed(2)} ${c} ${(h + (found.length === 1 ? 24 : 336)) % 360}`); }
-  // Nebenfarben höchstens 60° vom Grundton entfernt, sonst wird der Verlauf grau und schmutzig
-  const h0 = +found[0].split(" ")[2];
-  for (const i of [1, 2]) {
-    const [l, c, h] = found[i].split(" ").map(Number), d = ((h - h0 + 540) % 360) - 180;
-    found[i] = `${l} ${c} ${Math.round(h0 + Math.max(-60, Math.min(60, d)) + 360) % 360}`;
-  }
-  const css = `--a:oklch(${found[0]});--b:oklch(${found[1]});--c:oklch(${found[2]})`;
-  inkCache.set(key, css); return css;
+  const p = healthScore(r);
+  if (p === null) return "--a:oklch(.45 .01 260);--b:oklch(.52 .01 260);--c:oklch(.38 .01 260)";  // noch nicht bewertet: grau
+  return `--a:${scaleColor(p)};--b:${scaleColor(p, .05, 7)};--c:${scaleColor(p, -.07, -5)}`;
 }
 const shortTime = (m) => (m >= 60 && m % 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")} Std` : minutesText(m));
 const thumb = (r) => `<span class="cv mini" style="${cover(r)}" aria-hidden="true"></span>`;
@@ -485,7 +460,7 @@ function renderFundus() {
     const st = avgStars(r.id), facts = [shortTime(r.minutes), r.kcal ? `${r.kcal} kcal` : ""].filter(Boolean).join(" · ");
     return `<button class="cv rc" data-open="${esc(r.id)}" style="${cover(r)}">
       ${planned(r.id) ? `<i class="ribbon" aria-hidden="true"></i>` : ""}
-      <span class="eye"><span class="amp ${esc(r.ampel)}" role="img" aria-label="${esc(AMPEL[r.ampel] || "")}"></span><span class="cat">${esc(r.category || "")}</span></span>
+      <span class="eye">${AMPEL[r.ampel] ? `<span class="sr">${AMPEL[r.ampel]}. </span>` : ""}<span class="cat">${esc(r.category || "")}</span></span>
       <h3>${esc(r.title)}</h3>
       ${planned(r.id) ? `<span class="inplan">Diese Woche</span>` : ""}
       <span class="foot"><span>${facts}</span>${st || isFav(r) ? `<span class="stars">${isFav(r) ? '<span class="heart" role="img" aria-label="Familienliebling">♥</span> ' : ""}${st ? `<i aria-hidden="true">★</i> ${st.toFixed(1).replace(".", ",")}` : ""}</span>` : ""}</span>
@@ -618,6 +593,7 @@ function renderMore() {
   $("#me-name").textContent = S.me?.name || "–";
   $("#members").textContent = "Familie: " + S.members.map((m) => m.name).join(", ");
   renderKcalBox();
+  $("#scale").style.background = `linear-gradient(90deg,${SCALE.map(([p]) => `${scaleColor(p)} ${p}%`).join(",")})`;
   $("#app-version").textContent = "App-Version " + APP_VERSION + (DEMO ? " · Demo-Modus" : "");
 }
 

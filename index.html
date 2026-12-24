@@ -14,7 +14,7 @@
   <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=11">
+  <link rel="stylesheet" href="style.css?v=12">
   <link rel="preconnect" href="https://teapmymbbgoeiasygibi.supabase.co" crossorigin>
   <script id="sb-lib" async src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.1/dist/umd/supabase.min.js" integrity="sha384-rONULF7BcIpU+mBrW9/e9DhAVbCUwcewd5ivsb4/z3qqi1anKKkZ+KZpFRHHM3pG" crossorigin="anonymous"></script>
 </head>
@@ -117,7 +117,10 @@
         <button id="logout" class="btn alt">Abmelden</button>
       </div>
       <div class="box">
-        <h3>Gesundheits-Ampel</h3>
+        <h3>Gesundheits-Ampel und Buchfarben</h3>
+        <div class="scale" id="scale" aria-hidden="true"></div>
+        <div class="scale-l"><span>eher selten</span><span>mit Maß</span><span>sehr gesund</span></div>
+        <p>Je grüner das Buch, desto gesünder das Rezept. Die Ampel gibt den Bereich vor. Feiner abgestuft wird nach Daily-Dozen-Gruppen und Cholesterin-Wirkung.</p>
         <p><span class="amp gruen"></span><b>Grün</b> überwiegend unverarbeitet pflanzlich</p>
         <p><span class="amp gelb"></span><b>Gelb</b> verarbeitet pflanzlich oder unverarbeitet tierisch</p>
         <p><span class="amp rot"></span><b>Rot</b> verarbeitet tierisch oder stark verarbeitet</p>
@@ -143,6 +146,6 @@
 <div id="toast" class="toast" role="status" hidden></div>
 
 <script src="config.js?v=1"></script>
-<script src="app.js?v=19"></script>
+<script src="app.js?v=20"></script>
 </body>
 </html>
